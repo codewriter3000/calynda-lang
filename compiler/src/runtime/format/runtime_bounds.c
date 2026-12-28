@@ -95,40 +95,51 @@ static void bc_unregister(uintptr_t base) {
     }
 }
 
-/* Check that ptr lies within [base, base+size). */
-static void bc_check_access(uintptr_t ptr) {
+/* Stops the program unless the `size` bytes at `ptr` all lie inside one
+ * live allocation. */
+static void bc_check_access(uintptr_t ptr, size_t size) {
     BcEntry *owner = bc_find_owner(ptr);
-    if (owner) {
+    BcEntry *nearest = NULL;
+    uintptr_t nearest_dist = (uintptr_t)-1;
+    size_t i;
+
+    if (owner && size <= owner->size - (size_t)(ptr - owner->base)) {
         return;
     }
-    /* Try to find the nearest allocation to give a helpful hint */
-    {
-        BcEntry *nearest = NULL;
-        uintptr_t nearest_dist = (uintptr_t)-1;
-        size_t i;
-        for (i = 0; i < bc_count; i++) {
-            uintptr_t base = bc_entries[i].base;
-            uintptr_t dist = ptr < base
-                ? base - ptr
-                : ptr - (base + bc_entries[i].size - 1);
-            if (dist < nearest_dist) {
-                nearest_dist = dist;
-                nearest = &bc_entries[i];
-            }
+    if (owner) {
+        fprintf(stderr,
+                "calynda bounds-check: out-of-bounds access of %zu byte(s) at %p\n"
+                "   it runs past the end of the allocation [%p, %p) (size %zu)\n",
+                size, (void *)ptr,
+                (void *)owner->base,
+                (void *)(owner->base + owner->size),
+                owner->size);
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_ERROR);
+    }
+    /* Name the nearest allocation: the address is usually just outside it. */
+    for (i = 0; i < bc_count; i++) {
+        uintptr_t base = bc_entries[i].base;
+        uintptr_t dist = ptr < base
+            ? base - ptr
+            : ptr - (base + bc_entries[i].size - 1);
+
+        if (dist < nearest_dist) {
+            nearest_dist = dist;
+            nearest = &bc_entries[i];
         }
-        if (nearest) {
-            fprintf(stderr,
-                    "calynda bounds-check: out-of-bounds access at %p\n"
-                    "   nearest allocation: [%p, %p) (size %zu)\n",
-                    (void *)ptr,
-                    (void *)nearest->base,
-                    (void *)(nearest->base + nearest->size),
-                    nearest->size);
-        } else {
-            fprintf(stderr,
-                    "calynda bounds-check: out-of-bounds access at %p (no tracked allocations)\n",
-                    (void *)ptr);
-        }
+    }
+    if (nearest) {
+        fprintf(stderr,
+                "calynda bounds-check: out-of-bounds access at %p\n"
+                "   nearest allocation: [%p, %p) (size %zu)\n",
+                (void *)ptr,
+                (void *)nearest->base,
+                (void *)(nearest->base + nearest->size),
+                nearest->size);
+    } else {
+        fprintf(stderr,
+                "calynda bounds-check: out-of-bounds access at %p (no tracked allocations)\n",
+                (void *)ptr);
     }
     rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_ERROR);
 }
@@ -187,20 +198,26 @@ CalyndaRtWord __calynda_bc_stackalloc(CalyndaRtWord size) {
     return __calynda_bc_malloc(size);
 }
 
-CalyndaRtWord __calynda_bc_deref(CalyndaRtWord ptr) {
-    CalyndaRtWord value;
+/* A value in memory takes `size` bytes (1, 2, 4 or 8) and a word in a
+ * register; narrower values are read zero-extended, as __calynda_deref_sized
+ * reads them. */
+CalyndaRtWord __calynda_bc_deref(CalyndaRtWord ptr, CalyndaRtWord size) {
+    CalyndaRtWord value = 0;
+    size_t byte_count = (size_t)size <= sizeof(value) ? (size_t)size : sizeof(value);
 
     bc_lock();
-    bc_check_access((uintptr_t)ptr);
-    value = *((CalyndaRtWord *)(uintptr_t)ptr);
+    bc_check_access((uintptr_t)ptr, byte_count);
+    memcpy(&value, (const void *)(uintptr_t)ptr, byte_count);
     bc_unlock();
     return value;
 }
 
-void __calynda_bc_store(CalyndaRtWord ptr, CalyndaRtWord value) {
+void __calynda_bc_store(CalyndaRtWord ptr, CalyndaRtWord value, CalyndaRtWord size) {
+    size_t byte_count = (size_t)size <= sizeof(value) ? (size_t)size : sizeof(value);
+
     bc_lock();
-    bc_check_access((uintptr_t)ptr);
-    *((CalyndaRtWord *)(uintptr_t)ptr) = value;
+    bc_check_access((uintptr_t)ptr, byte_count);
+    memcpy((void *)(uintptr_t)ptr, &value, byte_count);
     bc_unlock();
 }
 
@@ -209,7 +226,7 @@ CalyndaRtWord __calynda_bc_offset(CalyndaRtWord ptr, CalyndaRtWord idx,
     uintptr_t result = (uintptr_t)ptr + (uintptr_t)(idx * elem_size);
 
     bc_lock();
-    bc_check_access((uintptr_t)ptr);
+    bc_check_access((uintptr_t)ptr, 1);
     bc_unlock();
     return (CalyndaRtWord)result;
 }

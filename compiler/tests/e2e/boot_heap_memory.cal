@@ -1,0 +1,50 @@
+// A boot program has a heap: malloc, calloc, realloc and free work inside the
+// image, stackalloc is released when its manual block ends, and checked
+// pointers verify every access. A freed block is handed out again.
+// targets: x86_64
+// expect-exit: 42
+int32 leave = asm(int32 code) -> {
+    mov eax, 60
+    syscall
+};
+
+int64 sumEnds = manual (int64 count) -> {
+    ptr<int64> numbers = stackalloc(count * 8);
+    store(numbers, 5);
+    store(offset(numbers, count - 1), 7);
+    return deref(numbers) + deref(offset(numbers, count - 1));
+};
+
+boot -> {
+    int64 score = 0;
+    manual {
+        ptr<int32> first = malloc(8);
+        ptr<int8> bytes = calloc(4, 1);
+        int64 firstAddress = addr(first);
+        store(first, 40);
+        store(offset(first, 1), 2);
+        score = deref(first) + deref(offset(first, 1)) + deref(bytes);
+        first = realloc(first, 64);
+        store(offset(first, 15), 100);
+        score += deref(first) + deref(offset(first, 1)) + deref(offset(first, 15));
+        free(first);
+        free(bytes);
+        ptr<int64> again = malloc(8);
+        score += (addr(again) == firstAddress) ? 1000 : 0;
+        free(again);
+    };
+    manual checked {
+        ptr<int16> values = malloc(6);
+        store(offset(values, 2), -3);
+        score += deref(offset(values, 2));
+        ptr<float32> ratio = malloc(4);
+        store(ratio, 2.5);
+        score += int64(deref(ratio) * 4.0);
+        free(ratio);
+        free(values);
+    };
+    score += sumEnds(4);
+    // 42 + 142 + 1000 - 3 + 10 + 12
+    leave(score == 1203 ? 42 : 1);
+    return 0;
+};

@@ -1,0 +1,4 @@
+// A function is not a number.
+// expect-error: Operator '+' cannot be applied to types (int32) -> int32 and int32
+int32 inc = (int32 x) -> x + 1;
+start -> inc + 1;

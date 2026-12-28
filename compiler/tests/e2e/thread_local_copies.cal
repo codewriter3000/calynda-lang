@@ -1,0 +1,22 @@
+// Each thread has its own copy of a thread_local binding, starting from its initial value.
+// expect-stdout: 40 8 6 -3 -1.5 true x 16
+import io.stdlib;
+thread_local int32 counter = 5;
+thread_local int8 small = -3;
+thread_local float64 ratio = -1.5;
+thread_local bool flag = true;
+thread_local char mark = 'x';
+int32 shared = 0;
+int32 bump = () -> {
+    counter += 10;
+    return counter;
+};
+start -> {
+    Future<int32> a = spawn () -> bump() + bump();
+    Future<int32> b = spawn () -> { ratio = ratio * 2.0; small -= 1; return int32(ratio) + small + bump(); };
+    int32 fromA = a.get();
+    int32 fromB = b.get();
+    counter += 1;
+    stdlib.print(`${fromA} ${fromB} ${counter} ${small} ${ratio} ${flag} ${mark} ${bump()}`);
+    return 0;
+};

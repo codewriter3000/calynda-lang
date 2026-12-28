@@ -1,0 +1,7 @@
+package com.example.shapes;
+
+export int32 sides = 4;
+export int32 area = (int32 width, int32 height) -> width * height;
+export union Shape { Square(int32), Dot };
+
+int32 internalScale = (int32 value) -> value * 100;

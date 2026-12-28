@@ -1,0 +1,51 @@
+/*
+ * keywords.def: every reserved word that is not a type name.
+ *
+ *   CALYNDA_KEYWORD(spelling, TOKEN, CATEGORY, summary)
+ *
+ * TOKEN is the TokenType without its TOK_ prefix. CATEGORY groups the word
+ * for editors and documentation:
+ *
+ *   DECLARATION  introduces or structures a program element
+ *   MODIFIER     qualifies a declaration or a type
+ *   CONTROL      a statement or expression form
+ *   CONSTANT     a literal value
+ *   TYPE         a type form that is not a primitive
+ *
+ * The tokenizer and `calynda surface` both read this file. Type names and
+ * their aliases are in types.def; the memory operations, which are reserved
+ * only where they are called, are in builtins.def.
+ */
+
+#ifdef CALYNDA_KEYWORD
+CALYNDA_KEYWORD("package",      PACKAGE,      DECLARATION, "Names the package a file belongs to.")
+CALYNDA_KEYWORD("import",       IMPORT,       DECLARATION, "Brings a module, or names from it, into scope.")
+CALYNDA_KEYWORD("export",       EXPORT,       DECLARATION, "Makes a top-level declaration visible to importers.")
+CALYNDA_KEYWORD("as",           AS,           DECLARATION, "Gives an import a local name.")
+CALYNDA_KEYWORD("start",        START,        DECLARATION, "The entry point of a hosted program.")
+CALYNDA_KEYWORD("boot",         BOOT,         DECLARATION, "The entry point of a freestanding program.")
+CALYNDA_KEYWORD("union",        UNION,        DECLARATION, "Declares a tagged union.")
+CALYNDA_KEYWORD("type",         TYPE,         DECLARATION, "Declares a type alias.")
+CALYNDA_KEYWORD("layout",       LAYOUT,       DECLARATION, "Declares the field layout of a block of memory.")
+CALYNDA_KEYWORD("asm",          ASM,          DECLARATION, "Declares a function written in assembly.")
+CALYNDA_KEYWORD("public",       PUBLIC,       MODIFIER,    "Visible outside the package.")
+CALYNDA_KEYWORD("private",      PRIVATE,      MODIFIER,    "Visible only in the declaring file.")
+CALYNDA_KEYWORD("internal",     INTERNAL,     MODIFIER,    "Visible only inside the declaring function.")
+CALYNDA_KEYWORD("static",       STATIC,       MODIFIER,    "A binding with one instance that keeps its value between calls.")
+CALYNDA_KEYWORD("final",        FINAL,        MODIFIER,    "A binding that cannot be reassigned.")
+CALYNDA_KEYWORD("thread_local", THREAD_LOCAL, MODIFIER,    "A top-level binding with a separate copy in every thread.")
+CALYNDA_KEYWORD("checked",      CHECKED,      MODIFIER,    "Bounds-checks a manual block or a ptr<T, checked>.")
+CALYNDA_KEYWORD("return",       RETURN,       CONTROL,     "Returns a value from the enclosing function.")
+CALYNDA_KEYWORD("exit",         EXIT,         CONTROL,     "Leaves the enclosing function without a value.")
+CALYNDA_KEYWORD("throw",        THROW,        CONTROL,     "Stops the program with an error value.")
+CALYNDA_KEYWORD("manual",       MANUAL,       CONTROL,     "A block in which the memory operations are allowed.")
+CALYNDA_KEYWORD("spawn",        SPAWN,        CONTROL,     "Runs a function on a new thread.")
+CALYNDA_KEYWORD("true",         TRUE,         CONSTANT,    "The bool value true.")
+CALYNDA_KEYWORD("false",        FALSE,        CONSTANT,    "The bool value false.")
+CALYNDA_KEYWORD("null",         NULL,         CONSTANT,    "The absent reference.")
+CALYNDA_KEYWORD("var",          VAR,          TYPE,        "An inferred binding type, or an untyped parameter.")
+CALYNDA_KEYWORD("void",         VOID,         TYPE,        "The return type of a function that returns nothing.")
+CALYNDA_KEYWORD("arr",          ARR,          TYPE,        "arr<?> is an array whose elements may have different types.")
+CALYNDA_KEYWORD("ptr",          PTR,          TYPE,        "ptr<T> is an address of T, used inside manual blocks.")
+CALYNDA_KEYWORD("mmio",         MMIO,         TYPE,        "mmio<T> is a device register read and written through .value.")
+#endif

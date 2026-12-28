@@ -1,0 +1,13 @@
+// Calls through an untyped value convert arguments and results.
+// expect-stdout: 7
+// expect-stdout: 16
+// expect-stdout: 8
+import io.stdlib;
+int32 apply = (var fn) -> int32(fn());
+int32 echo = (var x) -> int32(x);
+start -> {
+    stdlib.print(apply(() -> 7));
+    stdlib.print(echo(16));
+    stdlib.print(apply(() -> 8));
+    return 0;
+};

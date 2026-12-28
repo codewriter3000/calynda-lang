@@ -1,3 +1,124 @@
+# Unreleased
+
+## Fixed
+
+- **Printing or formatting an integer no longer crashes.** The runtime guessed a value's type by dereferencing it, so any non-zero multiple of 8 (`stdlib.print(8)`, `` `${16}` ``, `` `${fact(5)}` ``) was treated as an object pointer and segfaulted. The compiler now passes the static type to the runtime for templates, casts, and `print`.
+- `bool` values format as `true` / `false` and `char` values as the character, instead of as integers.
+- `++x` and `--x` compile (they failed with "failed to render native assembly") and store the new value back.
+- `char` literals, integers wider than 32 bits, hex / binary / octal literals, and `_` digit separators assemble correctly.
+- `string + string` and `+=` concatenate; `==` and `!=` on strings compare contents. Both used to operate on the string pointers.
+- `value.store(x)` and other members spelled like keywords parse, so `Atomic<T>.store` is usable.
+- `import io.stdlib.{print};` and `import io.stdlib.*;` work; they used to fail at link time or as an unresolved identifier.
+- Integer division and modulo by zero stop with `runtime: division by zero` (exit 70) on every target. Previously x86-64 died with SIGFPE and AArch64 / RISC-V silently produced a value.
+- AArch64 and RISC-V code generation: comparisons, `%`, frames larger than 256 bytes, 64-bit constants, and string literals containing commas all produced assembly that did not assemble.
+- **Integers keep their declared width.** Arithmetic, casts, `+=` and `++` wrap to the type's width on every target: `int8(300)` is 44, a `uint8` holding 255 becomes 0 after `++`, `int32` overflow wraps instead of silently becoming a 64-bit value. Comparisons and division between signed and unsigned operands give the mathematically correct answer.
+- `bool(n)` is exactly `true` or `false`, so `bool(2) == true`.
+- **Untyped (`var`) values know their type.** `typeof`, `isint`, `isfloat`, `isbool`, `isstring`, `isarray` and `issametype` report the type of the value actually passed, not the word "external". This also applies to elements read from `arr<?>`.
+- **Calls through an untyped value work for every result.** `int32(fn())` crashed when the function returned a multiple of 8. Arguments and results are now converted against the callee's real signature, and calling with the wrong number of arguments is a runtime error instead of undefined behaviour.
+- **Nothing is truncated at 255 bytes.** Template literals, string concatenation, `print`, casts to `string` and `input` (previously capped at 4095 bytes per line) handle text of any length.
+- Typed arrays print their elements (`[1, 2, 3]`) instead of `<array:3>`, including nested arrays and arrays of `bool`, `char`, `string` and unsigned integers.
+- A `char`, `bool` or unsigned element of `arr<?>` formats and reports its own type instead of being treated as an `int32`; appending to `arr<?>` records the appended value's type.
+- `[]` is accepted wherever an array is expected: `int32[] none = [];`, `count([])`, `arr<?> items = [];`.
+- `offset`, `store`, `free`, `addr`, `deref`, `cleanup`, `malloc`, `calloc`, `realloc` and `stackalloc` are no longer reserved words. They are the memory operations only where they are called, so `int32 offset = 4;` and `value.store(5)` work. Calling one while the program also declares that name is an error that points at both.
+- **Floating point works.** `float32` and `float64` (and the `float` / `double` spellings) compile on x86-64, AArch64 and RISC-V: literals, `+ - * /`, comparisons, unary minus, `++` / `--`, compound assignment, mixed integer and float arithmetic, casts in every direction, arrays, closures, unions, `arr<?>`, untyped values and `ptr<float32>` / `ptr<float64>`. Floats print with the fewest digits that read back as the same value, and always as a float (`2.0`, `0.1`, `1e+21`, `inf`, `nan`). Division by zero follows IEEE 754. `float32` arithmetic is correctly rounded to single precision.
+- **`thread_local` works.** Each thread gets its own copy of the binding, starting from its initial value, on all three targets. A spawned function that uses one no longer triggers the data-race warning for a reason that was not true.
+- **Operands are evaluated left to right.** In `total + bump()`, `f(count, next())`, `[n, grow()]` and `` `${n} ${bump()}` ``, a variable to the left was read after the call to its right had already changed it. `x += f()` now reads `x` before `f` runs.
+- **Calls with more than six arguments** no longer corrupt the fourth argument on x86-64 when a later argument comes from a variable.
+- **AArch64 and RISC-V read global variables correctly.** Reading a top-level binding produced the address of its storage instead of its value, so `counter + limit` added two addresses.
+- **Values read through `ptr<int8>`, `ptr<int16>` and `ptr<int32>` keep their sign.** `deref` of a stored `-1` returned 255.
+- `typeof` reports an array as its element type followed by `[]` in every case (`int32[]`), and the untyped array as `arr<?>`. It used to return `int32[3]`, `int32` or `arr<...1>` depending on where the array came from.
+- `bool`, `char` and `string` can be cast: `int32(true)` is 1, `int32('x')` is 120, and `int32("12")` or `float64("2.75")` parse the text. The last two used to need an untyped value to work.
+- **Variadic parameters work.** `(int32... nums)` receives every argument from that position on as one `int32[]` (possibly empty). Before, `nums` was just the first argument and the rest were dropped. A variadic parameter may follow parameters that have defaults.
+- **A top-level function is a value.** `var f = add;`, passing `add` to an untyped parameter, `spawn worker`, and keeping functions in `arr<?>` failed at link time with an undefined `__calynda_pkg_add`. This includes `asm` functions, which are called with their declared parameter types. `typeof` of a function is `"function"`.
+- `thread_local` accepts a type alias (`type Counter = int32;`).
+- **Printing or formatting the result of a `num` function no longer crashes.** `stdlib.print(twice(4))` treated the integer as an object pointer. A `num` value is a 64-bit integer everywhere, and `typeof` reports it as `int64`.
+- A lambda whose body is a call with no result, such as `(ptr<int32> p) -> free(p)`, compiles; it used to fail at link time with an undefined `calynda_unit__invalid_`.
+- `calynda build program.cal` without `-o` creates the `build` directory it writes to instead of failing in the linker.
+- `calynda bytecode` printed an array parameter's type from freed memory (`string[94324657019200]`); it prints `string[]`.
+- **A function may be named like a register.** A function called `rax`, `x9`, `t0`, `sp` or anything starting with `bb` was miscompiled: each back end decided what an operand was from its spelling, so `call rax` became an indirect call and `call bbq` a jump to a label. What an operand is now comes from the instruction it is in.
+- **`malloc`, `calloc`, `realloc` and `free` link on AArch64 and RISC-V.** Those two back ends emitted calls to `calynda_unit_malloc` and `calynda_unit_free`, which do not exist.
+- Text inside a string literal that looks like an operand (`"code(start)"`) no longer affects which functions are kept or given a closure wrapper.
+- An early-return argument (`f(return value)`) is now seen by capture analysis, the `spawn` race check and default-parameter validation; all three skipped it.
+- **`boot` programs can use manual memory.** `addr`, `deref`, `store` and `offset` on `ptr<T>` (and `offset` on `mmio<T>`), `malloc`, `calloc`, `realloc`, `free`, `stackalloc` and the checked forms (`manual checked { }`, `ptr<T, checked>`) are provided by the freestanding runtime; they used to be rejected as needing the hosted one. The boot heap is a fixed region inside the image (64 KiB by default) that reuses freed blocks. A full heap, or a checked access outside its allocation, stops the machine with a trap, since a boot program has nowhere to print to. See the [bare-metal guide](BARE_METAL_GUIDE.md).
+- **Function types.** A function's type is written like a lambda without the parameter names: `(int32, int32) -> int32`. It can be the type of a parameter, a variable, a return value, an array element (`((int32) -> int32)[]`), a union payload or a `type` alias. A function returned from a function, read out of an array or chosen with `? :` can now be called, with its arguments and result checked. Before, a function's type was its return type plus a "callable" mark, so `int32 held = inc;` made `held` an `int32`, `int32[] table = [inc, dec];` was accepted and typed parameters could not take a function at all.
+- **A variable can hold a function under the function's return type.** `int32 held = inc;` reads like the function's own declaration, `int32 inc = (int32 x) -> x + 1;`, and means the same as `(int32) -> int32 held = inc;` or `var held = inc;`: `held` is a function, so `held(1)` calls it, `held = dec;` changes it, and `held + 1` is an error. The declared type must be exactly what the function returns.
+- **Calling a top-level variable that holds a function.** `int32 current = inc;` at the top level followed by `current(10)` failed at link time with an undefined `calynda_unit_current`, whichever way the variable was declared. The call now goes through the variable's value, so it follows later assignments.
+- A lambda may be the body of a lambda (`(int32 n) -> (int32 x) -> x + n`), the value in an assignment (`handler = (int32 x) -> x + 1;`) and the last branch of `? :`.
+- **`cleanup(pointer, free)` works**, in `manual`, `manual checked` and `boot` code. It calls `free` directly, so no lambda is needed.
+- `cleanup(pointer, release)` with a top-level function `release` links. It used to fail with an undefined `__calynda_pkg_release`.
+- **A package from an `--archive` dependency can be used through its name.** After `import com.example.utils;`, `utils.twice(21)` works, as does `import com.example.utils as u;` and `u.twice(21)`; both were unresolved identifiers. Naming a member the package does not export, or using the package itself as a value, is an error that says so.
+- An `import` of a module that no archive provides is reported at the import's own line when compiling with `--archive`; the position used to be missing.
+- **Float-to-integer conversion gives the same result on every target.** The value is truncated toward zero; one beyond the integer type's range becomes the nearest 64-bit limit before it is narrowed, and NaN becomes 0. x86-64 used to give the minimum integer for all of those, and RISC-V the maximum for NaN.
+- **`INT64_MIN / -1` and `INT64_MIN % -1` no longer stop the program on x86-64** (SIGFPE). They wrap like every other overflow, to `INT64_MIN` and 0, as they already did on AArch64 and RISC-V.
+- **`manual checked` reads and writes the element's size.** A checked `deref` or `store` through `ptr<int8>`, `ptr<int16>`, `ptr<int32>` or `ptr<float32>` used to access 8 bytes whatever the element type was, overwriting neighbouring elements; and an access was checked only at its first byte. An access that runs past the end of its allocation now stops with `out-of-bounds access of N byte(s)`.
+- `realloc` accepts a `ptr<T>` and returns the same pointer type.
+- A function value prints as `<function>`. `stdlib.print(inc)` used to print a number taken from the function's address.
+- The compiler builds with GCC 14 (a missing `<stdlib.h>` include).
+- The release archive now contains the runtime archives, so an installed compiler can link programs.
+- AArch64 and RISC-V runtime archives now include threads, non-local return, and `arr<?>` formatting.
+
+## Changed
+
+- Executables are much smaller: an empty program went from 89.7 KB to 14.6 KB and hello world from 89.8 KB to 18.9 KB. The runtime is built with `-Os` and per-function sections, and programs link with `--gc-sections` and are stripped. Pass `--debug` to keep symbols. Boot images are linked unchanged.
+- The `calynda` binary went from 2.66 MB to about 0.5 MB (`-O2`, no debug info, stripped). Build with `make DEBUG=1` for a debuggable compiler.
+- When code generation fails, the message says which operand or instruction could not be encoded instead of only "failed to render native assembly".
+- `calynda build` on a `boot` program reports each language feature the freestanding runtime lacks, by name, instead of a linker error.
+- `calynda` and the `build_native` tool use one linker driver and the same default runtime (mark-sweep).
+- Value types are defined once, in `compiler/src/surface/types.def`. The runtime's type tags, the compiler's primitive tables (names, widths, signedness) and the alias spellings are all generated from it; nine separate copies of the tag list and twelve of the primitive list are gone.
+- Builtin functions, builtin types and memory operations are defined once, in `compiler/src/surface/builtins.def`, and read by the tokenizer, parser, symbol table, type checker and lowering.
+- `make test` also runs end-to-end tests (`compiler/tests/e2e`): real programs are compiled, run, and checked for output, exit status, and size.
+- **`calynda check [--json] <file|->`** reports a program's errors and warnings without building it. It runs the whole compiler as far as assembly text, so it finds everything `build` would. With `--json` the result has each diagnostic's stage, position and related location, and the program's top-level declarations with their types. `-` reads the program from standard input.
+- **`calynda surface`** prints the language's keywords, types, aliases, builtins, memory operations, module members and targets as JSON. The MCP server and the VS Code grammar are generated from it.
+- Keywords are defined once, in `compiler/src/surface/keywords.def`; `io.stdlib`'s members and `num` are in `builtins.def`. `compiler/calynda.ebnf` is checked against them by `make test`, and now covers `thread_local`, omitted initialisers, the swap statement, `x -> body`, `manual (...) -> { }`, bare and `|var` parameters, and members named like keywords.
+- The version is defined once, in the `VERSION` file at the top of the repository. The compiler, both `package.json` files and the release workflow read it.
+- **The MCP server asks the compiler.** Its own TypeScript parser and checker (1,900 lines that accepted programs the compiler rejects and rejected programs it accepts) are gone: `analyze_calynda_code` and `validate_calynda_types` run `calynda check --json`, so they report real type errors with positions. Keyword, type and builtin lists and the grammar resource are generated from the compiler, and every example the server hands out is compiled by its tests. The published package is 43 KB (31 files) instead of a `dist` with source maps and declarations. The server needs a `calynda` binary: `CALYNDA_BIN`, a sibling `compiler/build/calynda`, or one on `PATH`.
+- The VS Code grammar's keyword, type and builtin lists are generated from `calynda surface`. `==`, `!=`, `<=`, `>=`, `<<` and `>>` are highlighted as one operator each (the first character used to be taken as `=`, `!` or `<`), and a memory operation's name is highlighted only where it is called.
+- **The VS Code grammar covers the rest of the language.** Function types, `type` / `union` / `layout` names, union variants, layout fields, generic parameters, calls, member access and `ALL_CAPS` constants have their own scopes; a binding given a lambda is highlighted as a function and any other as a variable; `asm` bodies are highlighted as assembly instead of as Calynda. Several rules that never took effect were fixed: the first parameter of a list was coloured differently from the others, the union-name rule used a regular expression VS Code rejects, and `f(Shape)` was split into a type `Shap` and a parameter `e`. The editor also auto-indents blocks and continues `/* */` comments. `node scripts/test-grammar.mjs` tokenizes snippets with the grammar and checks their scopes.
+- **The source tree is ordinary C again.** The 97 `*_pN.inc` fragments (files cut every 250 lines, often in the middle of a function) are back inside the files they were cut from, and the rule that produced them and `scripts/split_long_file.sh` are gone. The compiler binary is byte-for-byte the same size before and after.
+- **`compiler/Makefile` went from 1,438 lines to 285.** Sources are discovered instead of listed in 320 hand-written rules; the compiler, the tools and all 21 test binaries link one `build/libcalynda.a`; `make calynda` also builds the runtime archives the compiler links programs against; cross runtimes are built in `build/<arch>/`.
+- Shared code lives in `compiler/src/support/`: one growable array, one text builder, one file reader and one diagnostic type replace nine, two, six and ten copies.
+- **Machine instructions are structured.** `compiler/src/backend/machine/machine_opcodes.def` lists every instruction the machine layer may produce, and each instruction carries its operands as typed values (`MachineOperand`: register, immediate, frame slot, global, block, call target and so on) read once when it is built. An unlisted mnemonic or a malformed operand is refused there. The three copies of the text-matching operand translator are one exhaustive switch, and each back end has an exhaustive switch over the opcodes, so an instruction or operand a back end does not handle is a compile error in the compiler rather than text the assembler rejects.
+- The compiler and its tests build with no warnings under `-Wall -Wextra -pedantic` (GCC 14).
+- Documentation was corrected against the compiler: commands and file formats that never existed (`calynda compile`, `calynda dump`, `car create`, a bytecode interpreter and binary format, a bundled standard library, `io.stdlib.readLine`) are gone, every complete program in the README and the bare-metal guide is checked with `calynda check`, and CI checks every relative link.
+
+## Backward compatibility
+
+These programs compiled before and are now rejected. Each one previously produced a wrong result or a crash.
+
+- Names beginning with `__calynda_` cannot be declared; they are the runtime's. A declaration with such a name used to compile and then fail to link.
+- **Unknown modules.** `import does.not.exist;` is an error. Imports must name `io.stdlib` or a package from an `--archive` dependency. `io.stdlib` provides `print` and `input` only.
+- **`print` / `input` are direct calls.** They take at most one argument (use a template literal to combine values) and cannot be stored in a variable or passed as a value yet.
+- **Implicit integer narrowing.** `int32 i = someInt64;` needs an explicit cast: `int32(someInt64)`. This includes `.length`, which is `int64`. Widening is still implicit, and constants are accepted wherever their value fits.
+- **Out-of-range integer constants.** `int8 x = 300;` and `uint8 u = -1;` are errors. Integer literals have type `int32`, `int64`, or `uint64` depending on their size.
+- **Memory operations outside `manual`.** `malloc`, `calloc`, `realloc`, `free`, `deref`, `store`, `offset`, `addr`, `cleanup`, and `stackalloc` are only allowed inside a `manual { ... }` block, as the grammar always said.
+- **Arithmetic on untyped values.** `(var x) -> x + 1` is an error, as `==` on untyped values already was: write `int32(x) + 1`. The operation used to run on whatever bits the value happened to have.
+- **`var` arguments are passed as values.** A plain value passed to a `var` parameter used to be wrapped in a hidden zero-argument function (so `x()` returned it and `x` itself was a closure). It is now the value, with its type. A function passed to a `var` parameter is still a function.
+- **Alias type names are spellings only.** `int`, `long`, `byte`, `sbyte`, `short`, `uint`, `ulong`, `float` and `double` are still accepted, but they are the same types as `int32`, `int64`, `uint8`, `int8`, `int16`, `uint32`, `uint64`, `float32` and `float64` everywhere: `typeof` and diagnostics use the canonical names.
+- **`isint`, `isfloat`, `isbool` and `isstring` are false for arrays.** `isint(values)` on an `int32[]` used to be true.
+- **The runtime ABI changed.** `__calynda_rt_array_literal` takes the element type as a third argument and array objects are 8 bytes larger; compiled programs must be rebuilt and linked against the matching runtime archives.
+- **`typeof` on an array ends in `[]`.** Code that compared `typeof(values)` with `"int32"` must compare with `"int32[]"`.
+- **`num` is an integer type.** A function written against `num` is compiled once with integer instructions, so passing a float through it, or mixing `num` with a float, is an error.
+- **`%` on floats** is an error; it used to be accepted by the checker for some spellings.
+- **Assigning to a member** (`value.count = 5`) is a compile error. No value has assignable members; on an untyped value this used to compile and stop the program at run time.
+- **`thread_local` has two rules.** The type must be a number, `bool` or `char`, and the initial value must be a literal, because every thread starts from that value and no code runs at thread start to compute one. `thread_local` is not available in `boot` programs.
+- **`asm` functions in `calynda bytecode`.** Portable bytecode cannot carry machine code; the function body used to be dropped silently.
+- **A variable declared with a function's return type holds the function.** `int32 held = inc;` is accepted, and `held` is an `(int32) -> int32`, not an `int32`: arithmetic on it, or putting it in an `int32[]`, is an error. To call the function instead, add the arguments.
+- **Default arguments need the function's own name.** `withDefault(1)` fills in the default; a call through a variable, parameter or array element (`held(1)`) must give every argument, because the variable can hold any function of its type. Before, such a call used the defaults of whichever function the variable was first given, even after `held = other;`.
+- **A top-level function cannot be assigned to or swapped.** `inc = dec;` compiled and did nothing, because calls to `inc` are bound to its code. Hold the function in a variable (`var current = inc;`) and change that. A local function declared with default arguments cannot be reassigned either, for the reason above.
+- **Function types match exactly.** A function passed, assigned or returned must have the same parameter types and return type as the function type expected; `(int32) -> int64` is not accepted where `(int32) -> int32` is. An untyped (`var`) value cannot be assigned to a variable of function type.
+- **Two functions cannot be compared with `==` or `!=`.** Naming a function makes a new function value each time, so `inc == inc` was `false`. A function value can be compared with `null`.
+- **The checked-memory helpers take a size.** `__calynda_bc_deref(ptr, size)` and `__calynda_bc_store(ptr, value, size)`; programs must be rebuilt and linked against the matching runtime archives.
+- **`analyze_calynda_code` (MCP) no longer returns `ast`.** It returns the compiler's `symbols`, `declarations` and diagnostics. Both MCP tools accept a `target` argument.
+
+## Known limits
+
+- The AArch64 and RISC-V back ends are checked by assembling the output of every end-to-end test; they are executed only when a cross toolchain and `qemu-user` are installed, which CI does.
+- The end-to-end suite has no program that runs unsigned division, shifts and comparisons on AArch64 or RISC-V outside CI; locally those are assemble-checked.
+- Function values are closures, which the freestanding runtime does not have: a `boot` program can declare and call functions, but cannot pass one as a value. The compiler says so.
+- A lambda's parameter types are always written out. `apply((int32 x) -> x + 1, 2)` takes the lambda's return type from the parameter it is passed to, but `apply(x -> x + 1, 2)` gives an untyped lambda, which a typed function parameter does not accept.
+
+---
+
 # Calynda 1.0.0-alpha.8
 
 May 24, 2026
@@ -375,8 +496,8 @@ The runtime currently provides the helper surface needed for closures, callable 
 ## Tooling
 
 - CLI binary: `build/calynda`.
-- Install script: [install.sh](/home/codewriter3000/Coding/calynda-lang/install.sh).
-- VS Code syntax support is included in [vscode-calynda/README.md](/home/codewriter3000/Coding/calynda-lang/vscode-calynda/README.md) and packaged locally as `calynda-syntax-0.1.0.vsix`.
+- Install script: [install.sh](compiler/install.sh).
+- VS Code syntax support is included in [vscode-calynda/README.md](vscode-calynda/README.md) and packaged locally as `calynda-syntax-0.1.0.vsix`.
 
 ## Installation
 

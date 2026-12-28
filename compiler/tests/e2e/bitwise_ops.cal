@@ -1,0 +1,8 @@
+// expect-stdout: -9 -7 14 6
+import io.stdlib;
+start -> {
+    int32 a = 12;
+    int32 b = 10;
+    stdlib.print(`${a ~& b} ${a ~^ b} ${a | b} ${a ^ b}`);
+    return 0;
+};

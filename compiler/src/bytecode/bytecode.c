@@ -126,6 +126,18 @@ bool bytecode_build_program(BytecodeProgram *program, const MirProgram *mir_prog
     }
 
     for (unit_index = 0; unit_index < mir_program->unit_count; unit_index++) {
+        /* Portable bytecode has no way to carry machine code; an asm unit
+         * used to be lowered as an empty unit, silently dropping its body. */
+        if (mir_program->units[unit_index].kind == MIR_UNIT_ASM) {
+            bc_set_error(&context,
+                         (AstSourceSpan){0},
+                         NULL,
+                         "Portable bytecode cannot represent the inline assembly function '%s'. Use 'calynda asm' or 'calynda build' for programs that contain asm functions.",
+                         mir_program->units[unit_index].name
+                             ? mir_program->units[unit_index].name
+                             : "?");
+            return false;
+        }
         if (!bc_lower_unit(&context, &mir_program->units[unit_index], &program->units[unit_index])) {
             return false;
         }

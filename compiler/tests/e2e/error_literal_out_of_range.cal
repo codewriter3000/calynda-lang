@@ -1,0 +1,5 @@
+// expect-error: out of range
+start -> {
+    int8 s = 300;
+    return 0;
+};

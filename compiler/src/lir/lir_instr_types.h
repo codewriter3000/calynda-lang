@@ -106,11 +106,13 @@ struct LirInstruction {
             AstBinaryOperator operator;
             LirOperand        left;
             LirOperand        right;
+            CheckedType       result_type;
         } binary;
         struct {
             size_t           dest_vreg;
             AstUnaryOperator operator;
             LirOperand       operand;
+            CheckedType      result_type;
         } unary;
         struct {
             size_t      dest_vreg;
@@ -143,6 +145,8 @@ struct LirInstruction {
             size_t     dest_vreg;
             LirOperand *elements;
             size_t     element_count;
+            /* Static type of one element; the array object records it. */
+            CheckedType element_type;
         } array_literal;
         struct {
             size_t           dest_vreg;

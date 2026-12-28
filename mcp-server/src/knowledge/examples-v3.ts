@@ -5,11 +5,15 @@ export const EXAMPLES_V3: Example[] = [
     name: 'inline-asm',
     description: 'Inline assembly declaration with platform-specific code',
     tags: ['asm', 'v3', 'backend'],
-    code: `int32 my_add = asm(int32 a, int32 b) -> {
+    code: `// The body is passed to the assembler unchanged, so it is target-specific.
+// This one is x86-64: arguments arrive in edi and esi, the result leaves in eax.
+int32 my_add = asm(int32 a, int32 b) -> {
     mov eax, edi
     add eax, esi
     ret
-};`,
+};
+
+start -> my_add(2, 3);`,
   },
   {
     name: 'inline-asm-statement',
@@ -56,12 +60,16 @@ export const EXAMPLES_V3: Example[] = [
     name: 'manual-memory',
     description: 'Manual memory management with malloc, free, and pointer operations',
     tags: ['manual', 'memory', 'v3'],
-    code: `start(string[] args) -> {
+    code: `import io.stdlib;
+
+start(string[] args) -> {
     manual checked {
-      ptr<int32> scratch = malloc(8);
-      store(scratch, 42);
-      int32 value = deref(scratch);
-      cleanup(scratch, free);
+        ptr<int32> scratch = malloc(8);
+        // Freed when the manual block ends, on every path out of it.
+        cleanup(scratch, free);
+        store(scratch, 42);
+        int32 value = deref(scratch);
+        stdlib.print(value);
     };
     return 0;
 };`,
@@ -99,9 +107,13 @@ start -> 0;`,
     name: 'car-archive',
     description: 'Working with CAR source archives',
     tags: ['car', 'archive', 'v3', 'cli'],
-    code: `// Create archive: calynda pack src/ -o archive.car
-// Emit asm from archive: calynda asm project.car
-// Build from archive: calynda build project.car`,
+    language: 'sh',
+    code: `# Pack a directory of .cal files into one archive
+calynda pack src/ -o project.car
+# Build, check or emit assembly from the archive
+calynda build project.car -o build/project
+calynda check project.car
+calynda asm project.car`,
   },
   {
     name: 'manual-lambda-shorthand',
@@ -173,8 +185,12 @@ start -> {
     name: 'gc-flags',
     description: 'Selecting the hosted GC backend from the CLI',
     tags: ['gc', 'cli', 'alpha-7'],
-    code: `// Default hosted runtime: calynda build main.cal
-// Legacy GC: calynda build --gc legacy main.cal
-// Custom GC archive: calynda build --gc-plugin libcustom_gc.a main.cal`,
+    language: 'sh',
+    code: `# Default hosted runtime (mark-sweep collector)
+calynda build main.cal
+# Append-only runtime that never collects
+calynda build --gc legacy main.cal
+# Your own collector archive
+calynda build --gc-plugin libcustom_gc.a main.cal`,
   },
 ];

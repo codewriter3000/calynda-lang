@@ -9,19 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    char   *data;
-    size_t length;
-    size_t capacity;
-} AstDumpBuilder;
+#include "support.h"
+
+/* The text a dump is built in. */
+typedef CalyndaText AstDumpBuilder;
 
 /* Builder utilities */
-bool ast_dump_builder_reserve(AstDumpBuilder *builder, size_t needed);
-bool ast_dump_builder_append_n(AstDumpBuilder *builder, const char *text, size_t length);
-bool ast_dump_builder_append(AstDumpBuilder *builder, const char *text);
-bool ast_dump_builder_append_char(AstDumpBuilder *builder, char value);
-bool ast_dump_builder_appendf(AstDumpBuilder *builder, const char *format, ...);
-bool ast_dump_builder_indent(AstDumpBuilder *builder, int indent);
 bool ast_dump_builder_start_line(AstDumpBuilder *builder, int indent);
 bool ast_dump_builder_finish_line(AstDumpBuilder *builder);
 bool ast_dump_builder_append_quoted(AstDumpBuilder *builder, const char *text);

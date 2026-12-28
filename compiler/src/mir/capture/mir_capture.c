@@ -26,7 +26,7 @@ bool mr_capture_list_add(MirBuildContext *context,
         }
     }
 
-    if (!mr_reserve_items((void **)&captures->items,
+    if (!calynda_reserve_items((void **)&captures->items,
                        &captures->capacity,
                        captures->count + 1,
                        sizeof(*captures->items))) {
@@ -82,7 +82,7 @@ bool mr_bound_symbol_set_add(MirBuildContext *context,
         return true;
     }
 
-    if (!mr_reserve_items((void **)&set->items,
+    if (!calynda_reserve_items((void **)&set->items,
                        &set->capacity,
                        set->count + 1,
                        sizeof(*set->items))) {

@@ -1,0 +1,7 @@
+// expect-error: Cannot implicitly narrow int64 to int8
+int8 tiny = (int8 x) -> x;
+
+start -> {
+    int64 big = 300;
+    return tiny(big);
+};

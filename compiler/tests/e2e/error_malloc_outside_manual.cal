@@ -1,0 +1,5 @@
+// expect-error: manual
+start -> {
+    int64 p = malloc(16);
+    return 0;
+};

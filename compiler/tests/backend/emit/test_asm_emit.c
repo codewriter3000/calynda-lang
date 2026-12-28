@@ -40,14 +40,15 @@ int tests_failed = 0;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \

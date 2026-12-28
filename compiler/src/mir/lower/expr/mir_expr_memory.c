@@ -1,5 +1,110 @@
 #include "mir_internal.h"
 
+/* Replaces `value` with the result of calling a one-argument runtime
+ * helper on it. */
+static bool mr_convert_through_helper(MirUnitBuildContext *context,
+                                      AstSourceSpan source_span,
+                                      const char *helper_name,
+                                      CheckedType result_type,
+                                      MirValue *value) {
+    MirInstruction instruction;
+
+    memset(&instruction, 0, sizeof(instruction));
+    instruction.kind = MIR_INSTR_CALL;
+    if (!mr_value_from_global(context->build, helper_name, result_type,
+                              &instruction.as.call.callee)) {
+        return false;
+    }
+    instruction.as.call.has_result = true;
+    instruction.as.call.dest_temp = context->unit->next_temp_index++;
+    instruction.as.call.argument_count = 1;
+    instruction.as.call.arguments = calloc(1, sizeof(*instruction.as.call.arguments));
+    if (!instruction.as.call.arguments || !mr_current_block(context)) {
+        mr_instruction_free(&instruction);
+        mr_set_error(context->build, source_span, NULL,
+                     "Out of memory while lowering a typed memory access.");
+        return false;
+    }
+    instruction.as.call.arguments[0] = *value;
+    if (!mr_append_instruction(mr_current_block(context), instruction)) {
+        instruction.as.call.arguments[0] = mr_invalid_value();
+        mr_instruction_free(&instruction);
+        mr_set_error(context->build, source_span, NULL,
+                     "Out of memory while lowering a typed memory access.");
+        return false;
+    }
+    memset(value, 0, sizeof(*value));
+    value->kind = MIR_VALUE_TEMP;
+    value->type = result_type;
+    value->as.temp_index = instruction.as.call.dest_temp;
+    return true;
+}
+
+static CheckedType mr_raw_word_type(void) {
+    CheckedType type;
+
+    memset(&type, 0, sizeof(type));
+    type.kind = CHECKED_TYPE_VALUE;
+    type.primitive = AST_PRIMITIVE_INT64;
+    return type;
+}
+
+static bool mr_memory_element_is(const HirExpression *expression, AstPrimitiveType primitive) {
+    return expression->as.memory_op.has_element_type &&
+           expression->as.memory_op.element_type.kind == CHECKED_TYPE_VALUE &&
+           expression->as.memory_op.element_type.array_depth == 0 &&
+           expression->as.memory_op.element_type.primitive == primitive;
+}
+
+/*
+ * Memory holds a value in its type's own size, and a register holds it in
+ * the compiler's word form. Reading ptr<int8> has to sign-extend the byte,
+ * and a float32 is four bytes in memory but a double in a register.
+ */
+static bool mr_normalize_loaded_value(MirUnitBuildContext *context,
+                                      const HirExpression *expression,
+                                      MirValue *value) {
+    CheckedType element_type = expression->as.memory_op.element_type;
+    MirInstruction instruction;
+
+    if (!expression->as.memory_op.has_element_type ||
+        element_type.kind != CHECKED_TYPE_VALUE || element_type.array_depth != 0) {
+        return true;
+    }
+    if (element_type.primitive == AST_PRIMITIVE_FLOAT32) {
+        return mr_convert_through_helper(context, expression->source_span,
+                                         "__calynda_float32_from_bits", element_type, value);
+    }
+    if (element_type.primitive != AST_PRIMITIVE_INT8 &&
+        element_type.primitive != AST_PRIMITIVE_INT16 &&
+        element_type.primitive != AST_PRIMITIVE_INT32) {
+        return true;
+    }
+    /* The helper returned the bytes zero-extended: treat that as a wider
+     * integer and cast it, which sign-extends from the element's width. */
+    if (!mr_current_block(context)) {
+        return true;
+    }
+    memset(&instruction, 0, sizeof(instruction));
+    instruction.kind = MIR_INSTR_CAST;
+    instruction.as.cast.dest_temp = context->unit->next_temp_index++;
+    instruction.as.cast.target_type = element_type;
+    instruction.as.cast.operand = *value;
+    instruction.as.cast.operand.type.kind = CHECKED_TYPE_VALUE;
+    instruction.as.cast.operand.type.primitive = AST_PRIMITIVE_INT64;
+    instruction.as.cast.operand.type.array_depth = 0;
+    if (!mr_append_instruction(mr_current_block(context), instruction)) {
+        mr_set_error(context->build, expression->source_span, NULL,
+                     "Out of memory while lowering a typed memory access.");
+        return false;
+    }
+    memset(value, 0, sizeof(*value));
+    value->kind = MIR_VALUE_TEMP;
+    value->type = element_type;
+    value->as.temp_index = instruction.as.cast.dest_temp;
+    return true;
+}
+
 static bool mr_append_memory_call(MirUnitBuildContext *context,
                                   const HirExpression *expression,
                                   const char *function_name,
@@ -49,6 +154,25 @@ static bool mr_append_memory_call(MirUnitBuildContext *context,
             mr_instruction_free(&instruction);
             return false;
         }
+        /* The value stored through ptr<T> is converted to T, and a float32
+         * is written as its four bytes. */
+        if (memory_index == 1 &&
+            expression->as.memory_op.kind == HIR_MEMORY_STORE &&
+            expression->as.memory_op.has_element_type) {
+            MirValue *stored = &instruction.as.call.arguments[memory_index];
+
+            if (!mr_coerce_expression_value(context,
+                                            expression->as.memory_op.arguments[memory_index],
+                                            stored,
+                                            expression->as.memory_op.element_type) ||
+                (mr_memory_element_is(expression, AST_PRIMITIVE_FLOAT32) &&
+                 !mr_convert_through_helper(context, expression->source_span,
+                                            "__calynda_float32_to_bits",
+                                            mr_raw_word_type(), stored))) {
+                mr_instruction_free(&instruction);
+                return false;
+            }
+        }
     }
 
     if (extra_argument_count > 0) {
@@ -89,6 +213,9 @@ static bool mr_append_memory_call(MirUnitBuildContext *context,
         value->kind = MIR_VALUE_TEMP;
         value->type = expression->type;
         value->as.temp_index = instruction.as.call.dest_temp;
+        if (expression->as.memory_op.kind == HIR_MEMORY_DEREF) {
+            return mr_normalize_loaded_value(context, expression, value);
+        }
     } else {
         value->kind = MIR_VALUE_INVALID;
         value->type = expression->type;
@@ -115,14 +242,28 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
     extra_argument_count = 0;
 
     if (expression->as.memory_op.kind == HIR_MEMORY_CLEANUP) {
-        if (!mr_lower_expression(context, expression->as.memory_op.arguments[0], &argument_value) ||
-            !mr_lower_expression(context, expression->as.memory_op.arguments[1], &callee_value)) {
+        if (!mr_lower_expression(context, expression->as.memory_op.arguments[0], &argument_value)) {
+            return false;
+        }
+        /* cleanup(pointer, free) calls free directly: no function value is
+         * built, so it also works where there are no closures (boot). */
+        if (!(expression->as.memory_op.cleanup_with_free
+                  ? mr_value_from_global(context->build,
+                                         use_bounds_checks ? "__calynda_bc_free" : "free",
+                                         mr_checked_type_void_value(),
+                                         &callee_value)
+                  : mr_lower_callee(context, expression->as.memory_op.arguments[1],
+                                    &callee_value))) {
+            mr_value_free(&argument_value);
             return false;
         }
 
         if (!mr_register_manual_cleanup(context,
                         &argument_value,
                         &callee_value,
+                        expression->as.memory_op.cleanup_with_free ||
+                            mr_expression_names_function_unit(
+                                context, expression->as.memory_op.arguments[1]),
                         expression->source_span,
                         value)) {
             mr_value_free(&argument_value);
@@ -163,7 +304,11 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
                 function_name = "__calynda_mmio_deref";
             }
         } else if (use_bounds_checks) {
+            /* The check covers exactly the bytes read, so the helper is
+             * always told how many there are. */
             function_name = "__calynda_bc_deref";
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0 && element_size != 8) {
             function_name = "__calynda_deref_sized";
             extra_argument_count = 1;
@@ -173,10 +318,11 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
         break;
     case HIR_MEMORY_OFFSET:
         if (use_bounds_checks) {
+            /* An untyped address moves in 8-byte words, as it does
+             * without checks. */
             function_name = "__calynda_bc_offset";
-            if (element_size != 0) {
-                extra_argument_count = 1;
-            }
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0) {
             function_name = "__calynda_offset_stride";
             extra_argument_count = 1;
@@ -194,6 +340,8 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
             }
         } else if (use_bounds_checks) {
             function_name = "__calynda_bc_store";
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0 && element_size != 8) {
             function_name = "__calynda_store_sized";
             extra_argument_count = 1;
@@ -243,6 +391,7 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
     if (!mr_register_manual_cleanup(context,
                                     &argument_value,
                                     &callee_value,
+                                    true,
                                     expression->source_span,
                                     value)) {
         mr_value_free(&callee_value);

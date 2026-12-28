@@ -1,0 +1,14 @@
+// A num result is a 64-bit integer: it prints, formats and narrows like one.
+// expect-stdout: 8
+// expect-stdout: 10 int64
+// expect-stdout: 42
+import io.stdlib;
+num twice = (num n) -> n + n;
+start -> {
+    stdlib.print(twice(4));
+    int64 w = 5;
+    stdlib.print(`${twice(w)} ${typeof(twice(4))}`);
+    int32 r = twice(21);
+    stdlib.print(r);
+    return 0;
+};

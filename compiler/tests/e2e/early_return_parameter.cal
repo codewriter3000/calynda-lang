@@ -1,0 +1,25 @@
+// An early-return parameter: when the callee calls it, the caller returns the
+// value written after `return` in the argument list.
+// expect-stdout: 107
+// expect-stdout: 207
+import io.stdlib;
+int32 probe = (int32 value, |var done) -> {
+    done();
+    return value;
+};
+int32 firstPlus = (int32 extra) -> {
+    probe(1, return extra + 100);
+    return -1;
+};
+int32 viaLambda = (int32 extra) -> {
+    var inner = () -> {
+        probe(1, return extra + 200);
+        return -1;
+    };
+    return int32(inner());
+};
+start -> {
+    stdlib.print(firstPlus(7));
+    stdlib.print(viaLambda(7));
+    return 0;
+};

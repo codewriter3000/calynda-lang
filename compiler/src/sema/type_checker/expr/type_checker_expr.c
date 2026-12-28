@@ -91,7 +91,21 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
     case AST_EXPR_LITERAL:
         switch (expression->as.literal.kind) {
         case AST_LITERAL_INTEGER:
-            info = tc_type_check_info_make(tc_checked_type_value(AST_PRIMITIVE_INT32, 0));
+            {
+                CheckedType literal_type;
+
+                if (!tc_integer_literal_type(expression->as.literal.as.text, &literal_type)) {
+                    tc_set_error_at(checker,
+                                    expression->source_span,
+                                    NULL,
+                                    "Integer literal %s is out of range: it does not fit in 64 bits.",
+                                    expression->as.literal.as.text
+                                        ? expression->as.literal.as.text
+                                        : "?");
+                    return NULL;
+                }
+                info = tc_type_check_info_make(literal_type);
+            }
             break;
         case AST_LITERAL_FLOAT:
             info = tc_type_check_info_make(tc_checked_type_value(AST_PRIMITIVE_FLOAT64, 0));
@@ -231,6 +245,9 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
             if (!tc_validate_internal_access(checker, expression, symbol)) {
                 return NULL;
             }
+            if (!tc_require_direct_stdlib_call(checker, expression)) {
+                return NULL;
+            }
 
             cached_info = tc_resolve_symbol_info(checker, symbol);
             if (!cached_info) {
@@ -260,6 +277,11 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                 return NULL;
             }
 
+            if (!tc_check_lambda_for_function_type(checker,
+                                                   expression->as.assignment.value,
+                                                   tc_type_check_source_type(target_info))) {
+                return NULL;
+            }
             value_info = tc_check_expression(checker, expression->as.assignment.value);
             if (!value_info) {
                 return NULL;
@@ -287,6 +309,14 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                     related_span = &target_symbol->declaration_span;
                 }
 
+                if (expression->as.assignment.target->kind == AST_EXPR_MEMBER) {
+                    tc_set_error_at(checker,
+                                    expression->as.assignment.target->source_span,
+                                    NULL,
+                                    "Cannot assign to member '%s': members are read-only. Change an array element with values[i] = x, and an Atomic with store().",
+                                    expression->as.assignment.target->as.member.member);
+                    return NULL;
+                }
                 tc_set_error_at(checker,
                                 expression->as.assignment.target->source_span,
                                 related_span,
@@ -301,6 +331,13 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                                 &target_symbol->declaration_span,
                                 "Cannot assign to final symbol '%s'.",
                                 target_symbol->name ? target_symbol->name : "<anonymous>");
+                return NULL;
+            }
+
+            if (!tc_check_function_declaration_not_replaced(checker,
+                                                            expression->as.assignment.target,
+                                                            target_symbol,
+                                                            "assign to")) {
                 return NULL;
             }
 
@@ -371,5 +408,25 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                                 target_text);
                 return NULL;
             }
+            if (expression->as.assignment.operator == AST_ASSIGN_OP_ASSIGN &&
+                !tc_check_integer_conversion(checker,
+                                             target_info->type,
+                                             source_type,
+                                             expression->as.assignment.value)) {
+                return NULL;
+            }
 
-#include "type_checker_expr_p2.inc"
+            info = *value_info;
+            info.type = target_info->type;
+            if (value_info->is_callable) {
+                info.callable_return_type = target_info->type;
+            }
+        }
+        break;
+
+    default:
+        return tc_check_expression_ext(checker, expression);
+    }
+
+    return tc_store_expression_info(checker, expression, info);
+}

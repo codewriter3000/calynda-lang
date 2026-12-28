@@ -1,11 +1,10 @@
-import { Lexer } from '../parser/lexer';
-import { parse } from '../parser/parser';
-import { analyze } from '../analyzer/semantic';
-import { buildDiagnosticReport, DiagnosticReport } from '../analyzer/diagnostics';
+import { checkSource } from '../compiler';
+import { DiagnosticReport, fromCompilerDiagnostic } from '../analyzer/diagnostics';
 
 export interface ValidateInput {
   code: string;
   filename?: string;
+  target?: string;
 }
 
 export interface ValidateResult {
@@ -18,46 +17,19 @@ export interface ValidateResult {
   infoDetails: DiagnosticReport[];
 }
 
+/** Valid means the compiler accepts the program and can generate code for it. */
 export function validateCode(input: ValidateInput): ValidateResult {
-  const lexer = new Lexer(input.code);
-  const tokens = lexer.tokenize();
-  const parseResult = parse(tokens);
-
-  const parseErrorDetails = parseResult.errors.map(e => buildDiagnosticReport({
-    severity: 'error',
-    message: e.message,
-    line: e.line,
-    column: e.column,
-  }));
-  const errors: string[] = parseErrorDetails.map(d => d.formatted);
-  const warnings: string[] = [];
-  const info: string[] = [];
-  const errorDetails: DiagnosticReport[] = [...parseErrorDetails];
-  const warningDetails: DiagnosticReport[] = [];
-  const infoDetails: DiagnosticReport[] = [];
-
-  if (parseResult.ast) {
-    const analysis = analyze(parseResult.ast);
-    for (const diag of analysis.diagnostics) {
-      const report = buildDiagnosticReport(diag);
-      if (diag.severity === 'error') {
-        errors.push(report.formatted);
-        errorDetails.push(report);
-      } else if (diag.severity === 'warning') {
-        warnings.push(report.formatted);
-        warningDetails.push(report);
-      } else {
-        info.push(report.formatted);
-        infoDetails.push(report);
-      }
-    }
-  }
+  const checked = checkSource(input.code, { target: input.target });
+  const reports = checked.diagnostics.map(fromCompilerDiagnostic);
+  const errorDetails = reports.filter(r => r.severity === 'error');
+  const warningDetails = reports.filter(r => r.severity === 'warning');
+  const infoDetails = reports.filter(r => r.severity === 'info');
 
   return {
-    valid: errors.length === 0,
-    errors,
-    warnings,
-    info,
+    valid: checked.ok,
+    errors: errorDetails.map(d => d.formatted),
+    warnings: warningDetails.map(d => d.formatted),
+    info: infoDetails.map(d => d.formatted),
     errorDetails,
     warningDetails,
     infoDetails,

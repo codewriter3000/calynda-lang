@@ -1,78 +1,7 @@
 #include "type_checker_internal.h"
 
-bool tc_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size) {
-    size_t new_capacity;
-    void *resized;
-
-    if (needed <= *capacity) {
-        return true;
-    }
-
-    new_capacity = (*capacity == 0) ? 8 : *capacity;
-    while (new_capacity < needed) {
-        new_capacity *= 2;
-    }
-
-    resized = realloc(*items, new_capacity * item_size);
-    if (!resized) {
-        return false;
-    }
-
-    *items = resized;
-    *capacity = new_capacity;
-    return true;
-}
-
 const char *tc_primitive_type_name(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-        return "int8";
-    case AST_PRIMITIVE_INT16:
-        return "int16";
-    case AST_PRIMITIVE_INT32:
-        return "int32";
-    case AST_PRIMITIVE_INT64:
-        return "int64";
-    case AST_PRIMITIVE_UINT8:
-        return "uint8";
-    case AST_PRIMITIVE_UINT16:
-        return "uint16";
-    case AST_PRIMITIVE_UINT32:
-        return "uint32";
-    case AST_PRIMITIVE_UINT64:
-        return "uint64";
-    case AST_PRIMITIVE_FLOAT32:
-        return "float32";
-    case AST_PRIMITIVE_FLOAT64:
-        return "float64";
-    case AST_PRIMITIVE_BOOL:
-        return "bool";
-    case AST_PRIMITIVE_CHAR:
-        return "char";
-    case AST_PRIMITIVE_STRING:
-        return "string";
-    case AST_PRIMITIVE_BYTE:
-        return "byte";
-    case AST_PRIMITIVE_SBYTE:
-        return "sbyte";
-    case AST_PRIMITIVE_SHORT:
-        return "short";
-    case AST_PRIMITIVE_INT:
-        return "int";
-    case AST_PRIMITIVE_LONG:
-        return "long";
-    case AST_PRIMITIVE_ULONG:
-        return "ulong";
-    case AST_PRIMITIVE_UINT:
-        return "uint";
-    case AST_PRIMITIVE_FLOAT:
-        return "float";
-    case AST_PRIMITIVE_DOUBLE:
-        return "double";
-    }
-
-    return "unknown";
+    return ast_primitive_type_name(primitive);
 }
 
 const char *tc_binary_operator_name(AstBinaryOperator operator) {

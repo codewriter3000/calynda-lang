@@ -1,0 +1,8 @@
+// expect-stdout: x a
+import io.stdlib;
+start -> {
+    char c = 'x';
+    string s = "abc";
+    stdlib.print(`${c} ${s[0]}`);
+    return 0;
+};

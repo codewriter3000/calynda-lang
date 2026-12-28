@@ -2,6 +2,7 @@
 #define CALYNDA_HIR_TYPES_H
 
 #include "hir_expr_types.h"
+#include "diagnostic.h"
 
 typedef struct {
     char         *name;
@@ -116,12 +117,7 @@ struct HirTopLevelDecl {
     } as;
 };
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} HirBuildError;
+typedef CalyndaDiagnostic HirBuildError;
 
 typedef struct {
     bool             has_package;

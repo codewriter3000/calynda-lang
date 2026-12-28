@@ -1,0 +1,3 @@
+// expect-error: names beginning with '__calynda_' are reserved for the runtime
+int32 __calynda_helper = (int32 n) -> n;
+start -> __calynda_helper(1);

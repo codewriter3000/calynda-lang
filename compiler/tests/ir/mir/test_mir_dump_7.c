@@ -151,29 +151,43 @@ void test_mir_dump_lowers_hetero_array_literal(void) {
 void test_mir_dump_cleanup_runs_before_manual_return(void) {
     static const char source[] =
         "int64 release = (int64 value) -> {\n"
-        "    free(value);\n"
+        "    manual { free(value); };\n"
         "    return value;\n"
         "};\n"
         "start(string[] args) -> {\n"
         "    manual {\n"
         "        int64 p = malloc(8);\n"
         "        cleanup(p, release);\n"
+        "        int64 q = cleanup(malloc(8), free);\n"
+        "        int64 r = cleanup(malloc(8), (int64 v) -> { free(v); });\n"
         "        return 7;\n"
         "    };\n"
         "    return 0;\n"
         "};\n";
+    const char *cleanup_argument;
     const char *cleanup_store;
     const char *cleanup_call;
+    const char *free_call;
     const char *return_stmt;
     char *dump = build_mir_dump(source);
 
     REQUIRE_TRUE(dump != NULL, "build cleanup MIR dump");
+    cleanup_argument = strstr(dump, "__mir_cleanup_arg");
     cleanup_store = strstr(dump, "__mir_cleanup_fn");
-    cleanup_call = strstr(dump, "call global(free)(");
     return_stmt = strstr(dump, "return int32(7)");
+    /* The deferred calls sit just before the return, last registered first:
+     * the lambda's value, then free, then the top-level function. */
+    free_call = return_stmt;
+    while (free_call && free_call > dump && strncmp(free_call, "call global(free)(", 18) != 0) {
+        free_call--;
+    }
+    cleanup_call = free_call ? strstr(free_call, "call global(release)(") : NULL;
 
-    ASSERT_TRUE(cleanup_store != NULL, "cleanup() snapshots callable state");
-    ASSERT_TRUE(cleanup_call != NULL, "cleanup() emits a deferred local call");
+    ASSERT_TRUE(cleanup_argument != NULL, "cleanup() saves the pointer it will release");
+    ASSERT_TRUE(cleanup_store != NULL, "cleanup() saves a function value given to it");
+    ASSERT_TRUE(free_call != NULL && free_call > dump,
+                "cleanup(pointer, free) calls free directly");
+    ASSERT_TRUE(cleanup_call != NULL, "cleanup() calls a top-level function directly");
     ASSERT_TRUE(cleanup_call != NULL && return_stmt != NULL && cleanup_call < return_stmt,
                 "cleanup() runs before the enclosing return");
 

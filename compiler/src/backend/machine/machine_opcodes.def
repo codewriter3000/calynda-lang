@@ -1,0 +1,111 @@
+/*
+ * Every instruction the machine layer can produce: MACHINE_OPCODE(ID, "text").
+ *
+ * The machine layer writes target-shaped instructions, so this is the union
+ * of three instruction sets plus the pseudo-instructions each back end
+ * expands (fp.*, extend_*, divcheck). An instruction whose mnemonic is not
+ * listed here is rejected when it is built, and every back end has a switch
+ * over this list with no default (ae_*_opcode_role in asm_emit), so adding a
+ * line here does not compile until each back end says what it does with it.
+ */
+
+/* Shared by all three targets. */
+MACHINE_OPCODE(ADD,        "add")
+MACHINE_OPCODE(AND,        "and")
+MACHINE_OPCODE(LEA,        "lea")
+MACHINE_OPCODE(MOV,        "mov")
+MACHINE_OPCODE(NEG,        "neg")
+MACHINE_OPCODE(POP,        "pop")
+MACHINE_OPCODE(PUSH,       "push")
+MACHINE_OPCODE(RET,        "ret")
+MACHINE_OPCODE(SUB,        "sub")
+
+/* x86-64 (two-operand forms). */
+MACHINE_OPCODE(CMP,        "cmp")      /* also AArch64 */
+MACHINE_OPCODE(CALL,       "call")     /* also RISC-V */
+MACHINE_OPCODE(DIV,        "div")      /* x86-64 unsigned divide; RISC-V signed divide */
+MACHINE_OPCODE(NOT,        "not")
+MACHINE_OPCODE(CQO,        "cqo")
+MACHINE_OPCODE(DEC,        "dec")
+MACHINE_OPCODE(IDIV,       "idiv")
+MACHINE_OPCODE(IMUL,       "imul")
+MACHINE_OPCODE(INC,        "inc")
+MACHINE_OPCODE(JMP,        "jmp")
+MACHINE_OPCODE(JNE,        "jne")
+MACHINE_OPCODE(OR,         "or")
+MACHINE_OPCODE(SAR,        "sar")
+MACHINE_OPCODE(SHL,        "shl")
+MACHINE_OPCODE(SHR,        "shr")
+MACHINE_OPCODE(SETA,       "seta")
+MACHINE_OPCODE(SETAE,      "setae")
+MACHINE_OPCODE(SETB,       "setb")
+MACHINE_OPCODE(SETBE,      "setbe")
+MACHINE_OPCODE(SETE,       "sete")
+MACHINE_OPCODE(SETG,       "setg")
+MACHINE_OPCODE(SETGE,      "setge")
+MACHINE_OPCODE(SETL,       "setl")
+MACHINE_OPCODE(SETLE,      "setle")
+MACHINE_OPCODE(SETNE,      "setne")
+MACHINE_OPCODE(XOR,        "xor")
+
+/* Three-operand forms shared by AArch64 and RISC-V (the RISC-V back end
+ * maps these AArch64 spellings to its own). */
+MACHINE_OPCODE(ASR,        "asr")
+MACHINE_OPCODE(EOR,        "eor")
+MACHINE_OPCODE(LSL,        "lsl")
+MACHINE_OPCODE(LSR,        "lsr")
+MACHINE_OPCODE(MUL,        "mul")
+MACHINE_OPCODE(MVN,        "mvn")
+MACHINE_OPCODE(ORR,        "orr")
+
+/* AArch64 only. */
+MACHINE_OPCODE(B,          "b")
+MACHINE_OPCODE(B_NE,       "b.ne")
+MACHINE_OPCODE(BL,         "bl")
+MACHINE_OPCODE(CSET,       "cset")
+MACHINE_OPCODE(MSUB,       "msub")
+MACHINE_OPCODE(SDIV,       "sdiv")
+MACHINE_OPCODE(UDIV,       "udiv")
+
+/* RISC-V only. */
+MACHINE_OPCODE(ADDI,       "addi")
+MACHINE_OPCODE(BNE,        "bne")
+MACHINE_OPCODE(DIVU,       "divu")
+MACHINE_OPCODE(J,          "j")
+MACHINE_OPCODE(REM,        "rem")
+MACHINE_OPCODE(REMU,       "remu")
+MACHINE_OPCODE(SEQZ,       "seqz")
+MACHINE_OPCODE(SLT,        "slt")
+MACHINE_OPCODE(SLTU,       "sltu")
+MACHINE_OPCODE(SNEZ,       "snez")
+MACHINE_OPCODE(XORI,       "xori")
+
+/* Pseudo-instructions, expanded by every back end. */
+MACHINE_OPCODE(DIVCHECK,   "divcheck")    /* stop with "division by zero" if the operand is 0 */
+MACHINE_OPCODE(EXTEND_S8,  "extend_s8")   /* wrap a register to N bits, sign- or zero-extended */
+MACHINE_OPCODE(EXTEND_S16, "extend_s16")
+MACHINE_OPCODE(EXTEND_S32, "extend_s32")
+MACHINE_OPCODE(EXTEND_U8,  "extend_u8")
+MACHINE_OPCODE(EXTEND_U16, "extend_u16")
+MACHINE_OPCODE(EXTEND_U32, "extend_u32")
+MACHINE_OPCODE(FP_LOAD0,   "fp.load0")    /* float register 0/1 <- a float operand */
+MACHINE_OPCODE(FP_LOAD1,   "fp.load1")
+MACHINE_OPCODE(FP_CONV0_S, "fp.conv0_s")  /* float register 0/1 <- a signed/unsigned integer operand */
+MACHINE_OPCODE(FP_CONV0_U, "fp.conv0_u")
+MACHINE_OPCODE(FP_CONV1_S, "fp.conv1_s")
+MACHINE_OPCODE(FP_CONV1_U, "fp.conv1_u")
+MACHINE_OPCODE(FP_STORE,   "fp.store")    /* operand <- float register 0 */
+MACHINE_OPCODE(FP_TOINT_S, "fp.toint_s")  /* operand <- float register 0 as an integer */
+MACHINE_OPCODE(FP_TOINT_U, "fp.toint_u")
+MACHINE_OPCODE(FP_ROUND32, "fp.round32")  /* round float register 0 to float32 precision */
+MACHINE_OPCODE(FP_NEG,     "fp.neg")
+MACHINE_OPCODE(FP_ADD,     "fp.add")      /* float register 0 <- register 0 op register 1 */
+MACHINE_OPCODE(FP_SUB,     "fp.sub")
+MACHINE_OPCODE(FP_MUL,     "fp.mul")
+MACHINE_OPCODE(FP_DIV,     "fp.div")
+MACHINE_OPCODE(FP_EQ,      "fp.eq")       /* operand <- 1 if register 0 <cmp> register 1, else 0 */
+MACHINE_OPCODE(FP_NE,      "fp.ne")
+MACHINE_OPCODE(FP_LT,      "fp.lt")
+MACHINE_OPCODE(FP_LE,      "fp.le")
+MACHINE_OPCODE(FP_GT,      "fp.gt")
+MACHINE_OPCODE(FP_GE,      "fp.ge")

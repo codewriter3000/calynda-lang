@@ -1,0 +1,19 @@
+// A checked pointer in a boot program stops the image at a trap instruction
+// when an access falls outside its allocation: there is no console to print
+// a message on. Under Linux that is "illegal instruction", status 132.
+// targets: x86_64
+// expect-exit: 132
+int32 leave = asm(int32 code) -> {
+    mov eax, 60
+    syscall
+};
+
+boot -> {
+    manual checked {
+        ptr<int16> values = malloc(6);
+        store(offset(values, 2), 1);
+        store(offset(values, 3), 1);
+        leave(7);
+    };
+    return 0;
+};

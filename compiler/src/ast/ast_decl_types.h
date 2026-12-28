@@ -43,17 +43,12 @@ typedef struct {
     AstExpression *callable;
 } AstSpawnExpression;
 
+/* Generated from surface/builtins.def. */
 typedef enum {
-    AST_MEMORY_MALLOC = 0,
-    AST_MEMORY_CALLOC,
-    AST_MEMORY_REALLOC,
-    AST_MEMORY_FREE,
-    AST_MEMORY_DEREF,
-    AST_MEMORY_ADDR,
-    AST_MEMORY_OFFSET,
-    AST_MEMORY_STORE,
-    AST_MEMORY_CLEANUP,
-    AST_MEMORY_STACKALLOC
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) AST_MEMORY_##id,
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+    AST_MEMORY_OP_COUNT
 } AstMemoryOpKind;
 
 typedef struct {
@@ -245,5 +240,51 @@ typedef enum {
     AST_TOP_LEVEL_TYPE_ALIAS
 } AstTopLevelDeclKind;
 
-#include "ast_decl_types_p2.inc"
+struct AstTopLevelDecl {
+    AstTopLevelDeclKind kind;
+    union {
+        AstStartDecl   start_decl;
+        AstBindingDecl binding_decl;
+        AstUnionDecl   union_decl;
+        AstAsmDecl     asm_decl;
+        AstLayoutDecl  layout_decl;
+        AstTypeAliasDecl type_alias_decl;
+    } as;
+};
+
+typedef enum {
+    AST_IMPORT_PLAIN = 0,
+    AST_IMPORT_ALIAS,
+    AST_IMPORT_WILDCARD,
+    AST_IMPORT_SELECTIVE
+} AstImportKind;
+
+typedef struct {
+    AstImportKind    kind;
+    AstQualifiedName module_name;
+    char            *alias;           /* for AST_IMPORT_ALIAS */
+    char           **selected_names;  /* for AST_IMPORT_SELECTIVE */
+    size_t           selected_count;
+    size_t           selected_capacity;
+    /*
+     * Set when several files are compiled as one program and this import
+     * names a package among them: its declarations are part of the program
+     * already, and `package.member` refers to one of the names it exports.
+     */
+    bool             is_merged_package;
+    char           **package_exports;
+    size_t           package_export_count;
+} AstImportDecl;
+
+typedef struct {
+    bool             has_package;
+    AstQualifiedName package_name;
+    AstImportDecl   *imports;
+    size_t           import_count;
+    size_t           import_capacity;
+    AstTopLevelDecl **top_level_decls;
+    size_t           top_level_count;
+    size_t           top_level_capacity;
+} AstProgram;
+
 #endif /* CALYNDA_AST_DECL_TYPES_H */

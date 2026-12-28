@@ -1,0 +1,13 @@
+// expect-stdout: 2 11 7 -2 -3 false
+import io.stdlib;
+
+start -> {
+    int32 i = 0;
+    ++i;
+    int32 j = ++i + 10;
+    --j;
+    int32[] xs = [5, 6];
+    ++xs[1];
+    stdlib.print(`${i} ${j} ${xs[1]} ${-i} ${~i} ${!true}`);
+    return 0;
+};

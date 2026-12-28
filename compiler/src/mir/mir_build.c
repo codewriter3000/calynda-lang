@@ -1,16 +1,7 @@
 #include "mir_internal.h"
 
 static AstPrimitiveType mr_static_array_canonical_primitive(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_BYTE:   return AST_PRIMITIVE_UINT8;
-    case AST_PRIMITIVE_SBYTE:  return AST_PRIMITIVE_INT8;
-    case AST_PRIMITIVE_SHORT:  return AST_PRIMITIVE_INT16;
-    case AST_PRIMITIVE_INT:    return AST_PRIMITIVE_INT32;
-    case AST_PRIMITIVE_UINT:   return AST_PRIMITIVE_UINT32;
-    case AST_PRIMITIVE_LONG:   return AST_PRIMITIVE_INT64;
-    case AST_PRIMITIVE_ULONG:  return AST_PRIMITIVE_UINT64;
-    default:                   return primitive;
-    }
+    return primitive;
 }
 
 static bool mr_static_array_primitive_is_integral(AstPrimitiveType primitive) {
@@ -297,6 +288,11 @@ bool mr_lower_module_init_unit(MirBuildContext *context,
             mr_top_level_binding_uses_static_array_data(decl)) {
             continue;
         }
+        /* A thread_local binding is initialised from the program image in
+         * every thread, not by code that runs once in the main thread. */
+        if (decl->as.binding.symbol && decl->as.binding.symbol->is_thread_local) {
+            continue;
+        }
 
         start_block = mr_current_block(&unit_context);
         if (!start_block) {
@@ -331,7 +327,7 @@ bool mr_lower_module_init_unit(MirBuildContext *context,
             goto cleanup;
         }
 
-        if (!mr_reserve_items((void **)&segments,
+        if (!calynda_reserve_items((void **)&segments,
                               &segment_capacity,
                               segment_count + 1,
                               sizeof(*segments))) {

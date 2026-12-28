@@ -1,0 +1,10 @@
+// expect-stdout: int32
+// expect-stdout: string
+// expect-stdout: bool
+import io.stdlib;
+start -> {
+    stdlib.print(typeof(1));
+    stdlib.print(typeof("s"));
+    stdlib.print(typeof(true));
+    return 0;
+};

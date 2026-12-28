@@ -1,0 +1,7 @@
+// expect-stdout: eq 3
+import io.stdlib;
+start -> {
+    string s = "abc";
+    stdlib.print(`${s == "abc" ? "eq" : "ne"} ${s.length}`);
+    return 0;
+};

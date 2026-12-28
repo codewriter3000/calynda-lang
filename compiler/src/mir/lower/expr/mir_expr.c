@@ -62,10 +62,7 @@ bool mr_lower_expression(MirUnitBuildContext *context,
             return true;
         }
 
-        return mr_value_from_global(context->build,
-                                     mr_hir_symbol_global_name(&expression->as.symbol),
-                                     expression->type,
-                                     value);
+        return mr_lower_global_symbol_value(context, expression, value);
 
     case HIR_EXPR_BINARY:
         if (expression->as.binary.operator == AST_BINARY_OP_LOGICAL_AND ||
@@ -74,6 +71,8 @@ bool mr_lower_expression(MirUnitBuildContext *context,
         }
 
         if (!mr_lower_expression(context, expression->as.binary.left, &left) ||
+            !mr_keep_operand_value(context, expression->as.binary.left, &left,
+                                   mr_expression_may_write(expression->as.binary.right)) ||
             !mr_lower_expression(context, expression->as.binary.right, &right)) {
             return false;
         }
@@ -99,6 +98,22 @@ bool mr_lower_expression(MirUnitBuildContext *context,
                 strcmp(expression->as.binary.left->type.name, "arr") == 0)
                 ? "__calynda_rt_hetero_array_append"
                 : "__calynda_rt_hetero_array_prepend";
+            bool appending = strcmp(helper_name, "__calynda_rt_hetero_array_append") == 0;
+            CheckedType dynamic_type;
+
+            /* The new element joins an untyped array: a scalar is passed as
+             * a dynamic value so the array records its real type. */
+            memset(&dynamic_type, 0, sizeof(dynamic_type));
+            dynamic_type.kind = CHECKED_TYPE_EXTERNAL;
+            if (!mr_coerce_expression_value(context,
+                                            appending ? expression->as.binary.right
+                                                      : expression->as.binary.left,
+                                            appending ? &right : &left,
+                                            dynamic_type)) {
+                mr_value_free(&left);
+                mr_value_free(&right);
+                return false;
+            }
 
             memset(&instruction, 0, sizeof(instruction));
             instruction.kind = MIR_INSTR_CALL;
@@ -134,10 +149,25 @@ bool mr_lower_expression(MirUnitBuildContext *context,
             return true;
         }
 
+        if ((expression->as.binary.operator == AST_BINARY_OP_EQUAL ||
+             expression->as.binary.operator == AST_BINARY_OP_NOT_EQUAL) &&
+            mr_type_is_string(left.type) && mr_type_is_string(right.type)) {
+            return mr_emit_string_equality(
+                context, expression->source_span, left, right,
+                expression->as.binary.operator == AST_BINARY_OP_NOT_EQUAL,
+                expression->type, value);
+        }
+        if (expression->as.binary.operator == AST_BINARY_OP_ADD &&
+            mr_type_is_string(left.type) && mr_type_is_string(right.type)) {
+            return mr_emit_string_concat(context, expression->source_span,
+                                         left, right, expression->type, value);
+        }
+
         memset(&instruction, 0, sizeof(instruction));
         instruction.kind = MIR_INSTR_BINARY;
         instruction.as.binary.dest_temp = context->unit->next_temp_index++;
         instruction.as.binary.operator = expression->as.binary.operator;
+        instruction.as.binary.result_type = expression->type;
         instruction.as.binary.left = left;
         instruction.as.binary.right = right;
         if (!mr_append_instruction(mr_current_block(context), instruction)) {
@@ -155,10 +185,19 @@ bool mr_lower_expression(MirUnitBuildContext *context,
         return true;
 
     case HIR_EXPR_UNARY:
+        if (expression->as.unary.operator == AST_UNARY_OP_PRE_INCREMENT ||
+            expression->as.unary.operator == AST_UNARY_OP_PRE_DECREMENT) {
+            return mr_lower_prefix_increment(
+                context,
+                expression,
+                value,
+                expression->as.unary.operator == AST_UNARY_OP_PRE_INCREMENT);
+        }
         memset(&instruction, 0, sizeof(instruction));
         instruction.kind = MIR_INSTR_UNARY;
         instruction.as.unary.dest_temp = context->unit->next_temp_index++;
         instruction.as.unary.operator = expression->as.unary.operator;
+        instruction.as.unary.result_type = expression->type;
         if (!mr_lower_expression(context, expression->as.unary.operand, &instruction.as.unary.operand)) {
             return false;
         }
@@ -186,6 +225,13 @@ bool mr_lower_expression(MirUnitBuildContext *context,
         instruction.as.cast.target_type = expression->as.cast.target_type;
         if (!mr_lower_expression(context, expression->as.cast.expression, &instruction.as.cast.operand)) {
             return false;
+        }
+        if (expression->as.cast.expression->is_callable) {
+            /* A function's recorded type is what it returns; the word being
+             * converted is the function object itself. */
+            memset(&instruction.as.cast.operand.type, 0,
+                   sizeof(instruction.as.cast.operand.type));
+            instruction.as.cast.operand.type.kind = CHECKED_TYPE_EXTERNAL;
         }
         if (!mr_current_block(context)) {
             mr_instruction_free(&instruction);

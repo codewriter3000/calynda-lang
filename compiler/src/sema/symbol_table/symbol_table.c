@@ -62,6 +62,7 @@ bool symbol_table_build_with_archive_deps(SymbolTable *table,
         !st_symbol_table_load_archive_deps(table, program,
                                            archive_deps,
                                            archive_dep_count) ||
+        !st_validate_import_modules(table, program, archive_deps, archive_dep_count) ||
         !st_predeclare_top_level_bindings(table, program)) {
         return false;
     }
@@ -149,4 +150,11 @@ bool symbol_table_format_unresolved_identifier(const UnresolvedIdentifier *unres
     }
 
     return snprintf(buffer, buffer_size, "Unresolved identifier '%s'.", name) >= 0;
+}
+
+bool symbol_table_cleanup_uses_builtin_free(const SymbolTable *table,
+                                            const AstExpression *memory_operation) {
+    const AstExpression *free_argument = ast_cleanup_free_argument(memory_operation);
+
+    return free_argument && !symbol_table_resolve_identifier(table, free_argument);
 }

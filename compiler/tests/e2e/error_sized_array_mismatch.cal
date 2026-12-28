@@ -1,0 +1,5 @@
+// expect-error: requires 2
+start -> {
+    int32[2] f = [1, 2, 3];
+    return 0;
+};

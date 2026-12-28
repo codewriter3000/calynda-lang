@@ -4,14 +4,14 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
                              int indent) {
     if (!decl) {
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "<null top-level declaration>") &&
+               calynda_text_append(builder, "<null top-level declaration>") &&
                ast_dump_builder_finish_line(builder);
     }
 
     switch (decl->kind) {
     case AST_TOP_LEVEL_START:
         if (!(ast_dump_builder_start_line(builder, indent) &&
-              ast_dump_builder_append(builder, "StartDecl") &&
+              calynda_text_append(builder, "StartDecl") &&
               ast_dump_builder_finish_line(builder) &&
               ast_dump_parameter_list(builder, &decl->as.start_decl.parameters, indent + 1))) {
             return false;
@@ -27,13 +27,13 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
 
     case AST_TOP_LEVEL_BINDING:
         if (!(ast_dump_builder_start_line(builder, indent) &&
-              ast_dump_builder_append(builder, "BindingDecl name=") &&
-              ast_dump_builder_append(builder,
+              calynda_text_append(builder, "BindingDecl name=") &&
+              calynda_text_append(builder,
                              decl->as.binding_decl.name ? decl->as.binding_decl.name : "<null>") &&
-              ast_dump_builder_append(builder, " type=") &&
+              calynda_text_append(builder, " type=") &&
               ast_dump_type(builder, &decl->as.binding_decl.declared_type,
                         decl->as.binding_decl.is_inferred_type) &&
-              ast_dump_builder_append(builder, " modifiers=") &&
+              calynda_text_append(builder, " modifiers=") &&
               ast_dump_modifiers(builder, decl->as.binding_decl.modifiers,
                              decl->as.binding_decl.modifier_count) &&
               ast_dump_builder_finish_line(builder))) {
@@ -47,8 +47,8 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
         size_t m;
 
         if (!ast_dump_builder_start_line(builder, indent) ||
-            !ast_dump_builder_append(builder, "UnionDecl name=") ||
-            !ast_dump_builder_append(builder,
+            !calynda_text_append(builder, "UnionDecl name=") ||
+            !calynda_text_append(builder,
                             decl->as.union_decl.name ? decl->as.union_decl.name : "<null>")) {
             return false;
         }
@@ -63,8 +63,8 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
             case AST_MODIFIER_INTERNAL: mod_name = "internal"; break;
             case AST_MODIFIER_THREAD_LOCAL: mod_name = "thread_local"; break;
             }
-            if (mod_name && (!ast_dump_builder_append(builder, " ") ||
-                             !ast_dump_builder_append(builder, mod_name))) {
+            if (mod_name && (!calynda_text_append(builder, " ") ||
+                             !calynda_text_append(builder, mod_name))) {
                 return false;
             }
         }
@@ -75,16 +75,16 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
         char len_buf[32];
 
         if (!ast_dump_builder_start_line(builder, indent) ||
-            !ast_dump_builder_append(builder, "AsmDecl name=") ||
-            !ast_dump_builder_append(builder,
+            !calynda_text_append(builder, "AsmDecl name=") ||
+            !calynda_text_append(builder,
                             decl->as.asm_decl.name ? decl->as.asm_decl.name : "<null>") ||
-            !ast_dump_builder_append(builder, " return=")) {
+            !calynda_text_append(builder, " return=")) {
             return false;
         }
         if (!ast_dump_type(builder, &decl->as.asm_decl.return_type, false)) {
             return false;
         }
-        if (!ast_dump_builder_append(builder, " modifiers=") ||
+        if (!calynda_text_append(builder, " modifiers=") ||
             !ast_dump_modifiers(builder, decl->as.asm_decl.modifiers,
                              decl->as.asm_decl.modifier_count)) {
             return false;
@@ -97,8 +97,8 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
         }
         snprintf(len_buf, sizeof(len_buf), "%zu", decl->as.asm_decl.body_length);
         if (!(ast_dump_builder_start_line(builder, indent + 1) &&
-              ast_dump_builder_append(builder, "AsmBody length=") &&
-              ast_dump_builder_append(builder, len_buf) &&
+              calynda_text_append(builder, "AsmBody length=") &&
+              calynda_text_append(builder, len_buf) &&
               ast_dump_builder_finish_line(builder))) {
             return false;
         }
@@ -108,16 +108,16 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
     case AST_TOP_LEVEL_LAYOUT: {
         size_t fi;
         if (!ast_dump_builder_start_line(builder, indent) ||
-            !ast_dump_builder_append(builder, "LayoutDecl name=") ||
-            !ast_dump_builder_append(builder,
+            !calynda_text_append(builder, "LayoutDecl name=") ||
+            !calynda_text_append(builder,
                             decl->as.layout_decl.name ? decl->as.layout_decl.name : "<null>") ||
             !ast_dump_builder_finish_line(builder)) {
             return false;
         }
         for (fi = 0; fi < decl->as.layout_decl.field_count; fi++) {
             if (!ast_dump_builder_start_line(builder, indent + 1) ||
-                !ast_dump_builder_append(builder, "Field name=") ||
-                !ast_dump_builder_append(builder,
+                !calynda_text_append(builder, "Field name=") ||
+                !calynda_text_append(builder,
                     decl->as.layout_decl.fields[fi].name ?
                     decl->as.layout_decl.fields[fi].name : "<null>") ||
                 !ast_dump_builder_finish_line(builder)) {
@@ -128,12 +128,12 @@ bool ast_dump_top_level_decl(AstDumpBuilder *builder, const AstTopLevelDecl *dec
     }
     case AST_TOP_LEVEL_TYPE_ALIAS:
         if (!(ast_dump_builder_start_line(builder, indent) &&
-              ast_dump_builder_append(builder, "TypeAliasDecl name=") &&
-              ast_dump_builder_append(builder,
+              calynda_text_append(builder, "TypeAliasDecl name=") &&
+              calynda_text_append(builder,
                              decl->as.type_alias_decl.name ? decl->as.type_alias_decl.name : "<null>") &&
-              ast_dump_builder_append(builder, " type=") &&
+              calynda_text_append(builder, " type=") &&
               ast_dump_type(builder, &decl->as.type_alias_decl.target_type, false) &&
-              ast_dump_builder_append(builder, " modifiers=") &&
+              calynda_text_append(builder, " modifiers=") &&
               ast_dump_modifiers(builder, decl->as.type_alias_decl.modifiers,
                              decl->as.type_alias_decl.modifier_count) &&
               ast_dump_builder_finish_line(builder))) {
@@ -150,19 +150,19 @@ bool ast_dump_program_node(AstDumpBuilder *builder, const AstProgram *program, i
 
     if (!program) {
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "<null program>") &&
+               calynda_text_append(builder, "<null program>") &&
                ast_dump_builder_finish_line(builder);
     }
 
     if (!(ast_dump_builder_start_line(builder, indent) &&
-          ast_dump_builder_append(builder, "Program") &&
+          calynda_text_append(builder, "Program") &&
           ast_dump_builder_finish_line(builder))) {
         return false;
     }
 
     if (program->has_package) {
         if (!(ast_dump_builder_start_line(builder, indent + 1) &&
-              ast_dump_builder_append(builder, "PackageDecl: ") &&
+              calynda_text_append(builder, "PackageDecl: ") &&
               ast_dump_qualified_name(builder, &program->package_name) &&
               ast_dump_builder_finish_line(builder))) {
             return false;
@@ -173,7 +173,7 @@ bool ast_dump_program_node(AstDumpBuilder *builder, const AstProgram *program, i
         const AstImportDecl *imp = &program->imports[i];
 
         if (!(ast_dump_builder_start_line(builder, indent + 1) &&
-              ast_dump_builder_append(builder, "ImportDecl: "))) {
+              calynda_text_append(builder, "ImportDecl: "))) {
             return false;
         }
 
@@ -186,15 +186,15 @@ bool ast_dump_program_node(AstDumpBuilder *builder, const AstProgram *program, i
             break;
         case AST_IMPORT_ALIAS:
             if (!(ast_dump_qualified_name(builder, &imp->module_name) &&
-                  ast_dump_builder_append(builder, " as ") &&
-                  ast_dump_builder_append(builder, imp->alias ? imp->alias : "<null>") &&
+                  calynda_text_append(builder, " as ") &&
+                  calynda_text_append(builder, imp->alias ? imp->alias : "<null>") &&
                   ast_dump_builder_finish_line(builder))) {
                 return false;
             }
             break;
         case AST_IMPORT_WILDCARD:
             if (!(ast_dump_qualified_name(builder, &imp->module_name) &&
-                  ast_dump_builder_append(builder, ".*") &&
+                  calynda_text_append(builder, ".*") &&
                   ast_dump_builder_finish_line(builder))) {
                 return false;
             }
@@ -202,18 +202,18 @@ bool ast_dump_program_node(AstDumpBuilder *builder, const AstProgram *program, i
         case AST_IMPORT_SELECTIVE: {
             size_t j;
             if (!(ast_dump_qualified_name(builder, &imp->module_name) &&
-                  ast_dump_builder_append(builder, ".{"))) {
+                  calynda_text_append(builder, ".{"))) {
                 return false;
             }
             for (j = 0; j < imp->selected_count; j++) {
-                if (j > 0 && !ast_dump_builder_append(builder, ", ")) {
+                if (j > 0 && !calynda_text_append(builder, ", ")) {
                     return false;
                 }
-                if (!ast_dump_builder_append(builder, imp->selected_names[j])) {
+                if (!calynda_text_append(builder, imp->selected_names[j])) {
                     return false;
                 }
             }
-            if (!(ast_dump_builder_append(builder, "}") &&
+            if (!(calynda_text_append(builder, "}") &&
                   ast_dump_builder_finish_line(builder))) {
                 return false;
             }

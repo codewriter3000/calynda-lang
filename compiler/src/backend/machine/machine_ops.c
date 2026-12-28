@@ -35,7 +35,74 @@ bool mc_emit_binary(MachineBuildContext *context,
     work_reg = allocation->location.kind == CODEGEN_VREG_REGISTER
         ? target_register_name(td, allocation->location.as.reg)
         : td->work_register.name;
-    is_unsigned = mc_checked_type_is_unsigned(instruction->as.binary.left.type);
+    is_unsigned = instruction->as.binary.operator == AST_BINARY_OP_SHIFT_RIGHT
+        ? mc_checked_type_is_unsigned(instruction->as.binary.left.type)
+        : mc_binary_is_unsigned(instruction->as.binary.left.type,
+                                instruction->as.binary.right.type);
+
+    /*
+     * Floating point: either operand being a float makes this a float
+     * operation, and an integer operand is converted first. Division by
+     * zero follows IEEE 754 (infinity or NaN), so there is no check.
+     */
+    if (mc_type_is_float(instruction->as.binary.left.type) ||
+        mc_type_is_float(instruction->as.binary.right.type)) {
+        const char *float_op = NULL;
+        bool is_comparison = false;
+
+        switch (instruction->as.binary.operator) {
+        case AST_BINARY_OP_ADD:           float_op = "fp.add"; break;
+        case AST_BINARY_OP_SUBTRACT:      float_op = "fp.sub"; break;
+        case AST_BINARY_OP_MULTIPLY:      float_op = "fp.mul"; break;
+        case AST_BINARY_OP_DIVIDE:        float_op = "fp.div"; break;
+        case AST_BINARY_OP_EQUAL:         float_op = "fp.eq"; is_comparison = true; break;
+        case AST_BINARY_OP_NOT_EQUAL:     float_op = "fp.ne"; is_comparison = true; break;
+        case AST_BINARY_OP_LESS:          float_op = "fp.lt"; is_comparison = true; break;
+        case AST_BINARY_OP_LESS_EQUAL:    float_op = "fp.le"; is_comparison = true; break;
+        case AST_BINARY_OP_GREATER:       float_op = "fp.gt"; is_comparison = true; break;
+        case AST_BINARY_OP_GREATER_EQUAL: float_op = "fp.ge"; is_comparison = true; break;
+        default:
+            mc_set_error(context,
+                         (AstSourceSpan){0},
+                         NULL,
+                         "This operator is not defined for floating-point values.");
+            goto cleanup;
+        }
+        ok = mc_emit_float_operand(context, block, 0, left, instruction->as.binary.left.type) &&
+             mc_emit_float_operand(context, block, 1, right, instruction->as.binary.right.type);
+        if (ok && is_comparison) {
+            ok = mc_append_line(context, block, "%s %s", float_op, work_reg);
+        } else if (ok) {
+            ok = mc_append_line(context, block, "%s", float_op) &&
+                 mc_emit_float_result(context, block, work_reg,
+                                      instruction->as.binary.result_type);
+        }
+        if (ok) {
+            ok = mc_emit_store_vreg(context, codegen_unit, instruction->as.binary.dest_vreg,
+                                    block, work_reg);
+        }
+        goto cleanup;
+    }
+
+    /*
+     * Integer division by zero traps on x86-64 and silently yields a value
+     * on AArch64 and RISC-V. Check the divisor so every target reports the
+     * same runtime error. A non-zero literal divisor needs no check.
+     */
+    if (instruction->as.binary.operator == AST_BINARY_OP_DIVIDE ||
+        instruction->as.binary.operator == AST_BINARY_OP_MODULO) {
+        const LirOperand *divisor = &instruction->as.binary.right;
+        unsigned long long divisor_value = 0;
+        bool known_nonzero =
+            divisor->kind == LIR_OPERAND_LITERAL &&
+            divisor->as.literal.kind == AST_LITERAL_INTEGER &&
+            ast_parse_integer_literal(divisor->as.literal.text, &divisor_value) &&
+            divisor_value != 0;
+
+        if (!known_nonzero && !mc_append_line(context, block, "divcheck %s", right)) {
+            goto cleanup;
+        }
+    }
 
     if (is_arm64 || is_riscv64) {
         /* ARM64 / RISC-V 64: 3-operand instructions */
@@ -216,6 +283,22 @@ bool mc_emit_binary(MachineBuildContext *context,
         goto cleanup;
     }
     } /* end else (x86_64) */
+
+    /* These can carry out of the result type's width; the rest cannot. */
+    if (ok) {
+        switch (instruction->as.binary.operator) {
+        case AST_BINARY_OP_ADD:
+        case AST_BINARY_OP_SUBTRACT:
+        case AST_BINARY_OP_MULTIPLY:
+        case AST_BINARY_OP_DIVIDE:
+        case AST_BINARY_OP_SHIFT_LEFT:
+            ok = mc_emit_integer_wrap(context, block, work_reg,
+                                      instruction->as.binary.result_type);
+            break;
+        default:
+            break;
+        }
+    }
 
     if (ok) {
         ok = mc_emit_store_vreg(context,

@@ -1,0 +1,7 @@
+// A variable that holds a function is declared with what the function returns, exactly.
+// expect-error: 'held' is declared as int64 but is given a function of type (int32) -> int32, which returns int32
+int32 inc = (int32 x) -> x + 1;
+start -> {
+    int64 held = inc;
+    return 0;
+};

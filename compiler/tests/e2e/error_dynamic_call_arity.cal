@@ -1,0 +1,4 @@
+// expect-runtime-error: a function taking 1 argument(s) was called with 2
+// expect-exit: 70
+int32 apply = (var f) -> int32(f(1, 2));
+start -> apply((int32 n) -> n);

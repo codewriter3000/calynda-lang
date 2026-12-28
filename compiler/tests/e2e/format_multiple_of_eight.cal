@@ -1,0 +1,12 @@
+// expect-stdout: 8
+// expect-stdout: 8
+// expect-stdout: 120 24
+import io.stdlib;
+int32 fact = (int32 n) -> n <= 1 ? 1 : n * fact(n - 1);
+start -> {
+    stdlib.print(`${8}`);
+    stdlib.print(8);
+    int32[] xs = [8, 16];
+    stdlib.print(`${fact(5)} ${xs[0] + xs[1]}`);
+    return 0;
+};

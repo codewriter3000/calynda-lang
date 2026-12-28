@@ -94,7 +94,7 @@ void test_runtime_checked_registry_grows_past_legacy_pointer_limit(void);
 void test_runtime_checked_registry_is_thread_safe_under_concurrency(void);
 void test_runtime_thread_and_mutex_helpers(void);
 void test_runtime_deref_sized_and_store_sized_primitive_widths(void);
-/* alpha.2 tests */
+/* Threads, futures and atomics */
 void test_runtime_thread_cancel_stops_thread(void);
 void test_runtime_future_spawn_get_cancel(void);
 void test_runtime_atomic_operations(void);
@@ -107,7 +107,7 @@ static void test_runtime_layout_dump_defines_object_model(void) {
         "RuntimeLayout word=uint64 raw-scalar-or-object-handle\n"
         "  ObjectHeader size=8 magic=0x434C5944 fields=[magic:uint32, kind:uint32]\n"
         "  String size=32 payload=[length:size_t, bytes:char*]\n"
-        "  Array size=32 payload=[count:size_t, elements:uint64*]\n"
+        "  Array size=40 payload=[count:size_t, elements:uint64*, element_tag:uint64]\n"
         "  Closure size=40 payload=[entry:void*, capture_count:size_t, captures:uint64*]\n"
         "  Package size=24 payload=[name:char*]\n"
         "  ExternCallable size=32 payload=[kind:uint32, name:char*]\n"
@@ -125,7 +125,7 @@ static void test_runtime_layout_dump_defines_object_model(void) {
 }
 static void test_runtime_array_index_and_store_helpers(void) {
     CalyndaRtWord elements[3] = { 1, 2, 3 };
-    CalyndaRtWord array = __calynda_rt_array_literal(3, elements);
+    CalyndaRtWord array = __calynda_rt_array_literal(3, elements, CALYNDA_RT_TYPE_INT32);
 
     ASSERT_TRUE(calynda_rt_is_object(array), "array literal produces an object handle");
     ASSERT_EQ_WORD(3, (CalyndaRtWord)calynda_rt_array_length(array), "array length is preserved");
@@ -137,7 +137,7 @@ static void test_runtime_array_index_and_store_helpers(void) {
 
 static void test_runtime_array_car_and_cdr_helpers(void) {
     CalyndaRtWord elements[3] = { 4, 5, 6 };
-    CalyndaRtWord array = __calynda_rt_array_literal(3, elements);
+    CalyndaRtWord array = __calynda_rt_array_literal(3, elements, CALYNDA_RT_TYPE_INT32);
     CalyndaRtWord tail = __calynda_rt_array_cdr(array);
 
     ASSERT_EQ_WORD(4, __calynda_rt_array_car(array), "car helper returns the first element");
@@ -212,11 +212,29 @@ static void test_runtime_template_build_and_string_cast(void) {
                   calynda_rt_string_bytes(built),
                   "template helper concatenates text and formatted values");
 
-    cast_string = __calynda_rt_cast_value(7, CALYNDA_RT_TYPE_STRING);
+    cast_string = __calynda_rt_cast_value(7, CALYNDA_RT_TYPE_STRING, CALYNDA_RT_TYPE_INT32);
     REQUIRE_TRUE(calynda_rt_string_bytes(cast_string) != NULL, "string cast returns a runtime string");
     ASSERT_EQ_STR("7",
                   calynda_rt_string_bytes(cast_string),
                   "cast-to-string stringifies the source word");
+
+    /* A scalar that happens to look like an aligned pointer must be
+     * formatted as a number, never dereferenced. */
+    cast_string = __calynda_rt_cast_value(8, CALYNDA_RT_TYPE_STRING, CALYNDA_RT_TYPE_INT32);
+    ASSERT_EQ_STR("8",
+                  calynda_rt_string_bytes(cast_string),
+                  "cast-to-string formats a multiple of eight from its static type");
+    cast_string = __calynda_rt_cast_value(1, CALYNDA_RT_TYPE_STRING, CALYNDA_RT_TYPE_BOOL);
+    ASSERT_EQ_STR("true",
+                  calynda_rt_string_bytes(cast_string),
+                  "cast-to-string formats bool as true/false");
+
+    parts[1].tag = CALYNDA_RT_TEMPLATE_TAG_TYPED_BASE + CALYNDA_RT_TYPE_INT64;
+    parts[1].payload = 4096;
+    built = __calynda_rt_template_build(2, parts);
+    ASSERT_EQ_STR("value 4096",
+                  calynda_rt_string_bytes(built),
+                  "typed template parts are formatted from their type tag");
 }
 static void test_runtime_member_load_returns_callable_builtin(void) {
     CalyndaRtWord callable = __calynda_rt_member_load((CalyndaRtWord)(uintptr_t)&__calynda_pkg_stdlib,
@@ -247,4 +265,81 @@ static void test_runtime_member_load_returns_callable_builtin(void) {
     ASSERT_EQ_STR("hello\n", buffer, "builtin print writes the formatted value to stdout");
     fclose(capture);
 }
-#include "test_runtime_p2.inc"
+
+static void test_runtime_start_process_boxes_cli_arguments(void) {
+    char *argv[] = { (char *)"program", (char *)"hello", (char *)"world", NULL };
+    int exit_code;
+
+    startup_argument_count = 0;
+    startup_first_argument = NULL;
+    exit_code = calynda_rt_start_process(capture_start_arguments, 3, argv);
+
+    ASSERT_EQ_WORD(23, (CalyndaRtWord)exit_code, "start process returns the start unit result as a process exit code");
+    ASSERT_EQ_WORD(2,
+                   (CalyndaRtWord)startup_argument_count,
+                   "start process excludes argv[0] when boxing Calynda args");
+    ASSERT_EQ_STR("hello",
+                  startup_first_argument,
+                  "start process preserves the first user argument as a runtime string");
+    ASSERT_TRUE(!calynda_rt_is_object(startup_arguments_handle),
+                "start process releases boxed cli arguments before returning");
+}
+
+static CalyndaRtWord set_thread_flag(const CalyndaRtWord *captures,
+                                     size_t capture_count,
+                                     const CalyndaRtWord *arguments,
+                                     size_t argument_count) {
+    (void)capture_count;
+    (void)arguments;
+    (void)argument_count;
+    *(int *)(uintptr_t)captures[0] = 1;
+    return 0;
+}
+
+void test_runtime_thread_and_mutex_helpers(void) {
+    int ran = 0;
+    CalyndaRtWord captures[1] = { (CalyndaRtWord)(uintptr_t)&ran };
+    CalyndaRtWord callable = __calynda_rt_closure_new(set_thread_flag, 1, captures);
+    CalyndaRtWord thread = __calynda_rt_thread_spawn(callable);
+    CalyndaRtWord mutex = __calynda_rt_mutex_new();
+
+    __calynda_rt_mutex_lock(mutex);
+    __calynda_rt_mutex_unlock(mutex);
+    __calynda_rt_thread_join(thread);
+
+    ASSERT_EQ_WORD(1, (CalyndaRtWord)ran, "thread helper runs callable");
+}
+
+int main(void) {
+    printf("Running runtime tests...\n\n");
+
+    RUN_TEST(test_runtime_layout_dump_defines_object_model);
+    RUN_TEST(test_runtime_array_index_and_store_helpers);
+    RUN_TEST(test_runtime_array_car_and_cdr_helpers);
+    RUN_TEST(test_runtime_string_index_and_cdr_helpers);
+    RUN_TEST(test_runtime_hetero_arrays_reuse_type_descriptors);
+    RUN_TEST(test_runtime_closure_new_and_call_callable);
+    RUN_TEST(test_runtime_template_build_and_string_cast);
+    RUN_TEST(test_runtime_member_load_returns_callable_builtin);
+    RUN_TEST(test_runtime_start_process_cleans_hetero_arrays_and_nested_objects);
+    RUN_TEST(test_runtime_checked_stackalloc_uses_tracked_scratch_storage);
+    RUN_TEST(test_runtime_checked_registry_grows_past_legacy_pointer_limit);
+    RUN_TEST(test_runtime_checked_registry_is_thread_safe_under_concurrency);
+    RUN_TEST(test_runtime_start_process_boxes_cli_arguments);
+    RUN_TEST(test_runtime_thread_and_mutex_helpers);
+    RUN_TEST(test_runtime_deref_sized_and_store_sized_primitive_widths);
+    /* future, atomic, cancel */
+    RUN_TEST(test_runtime_thread_cancel_stops_thread);
+    RUN_TEST(test_runtime_future_spawn_get_cancel);
+    RUN_TEST(test_runtime_atomic_operations);
+    RUN_TEST(test_runtime_mmio_helpers_preserve_values);
+    RUN_TEST(test_runtime_fence_helper_is_callable);
+    RUN_TEST(test_runtime_cache_helpers_are_callable);
+
+    printf("\n========================================\n");
+    printf("  Total: %d  |  Passed: %d  |  Failed: %d\n",
+           tests_run, tests_passed, tests_failed);
+    printf("========================================\n");
+
+    return tests_failed > 0 ? 1 : 0;
+}

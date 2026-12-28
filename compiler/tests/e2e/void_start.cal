@@ -1,0 +1,5 @@
+// expect-stdout: void start
+import io.stdlib;
+start -> {
+    stdlib.print("void start");
+};

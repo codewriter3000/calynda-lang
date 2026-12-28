@@ -1,0 +1,5 @@
+// expect-error: Ternary branches must have compatible types
+start -> {
+    var v = true ? 1 : "s";
+    return 0;
+};

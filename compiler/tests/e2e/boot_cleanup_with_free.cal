@@ -1,0 +1,34 @@
+// cleanup(pointer, free) needs no closure, so it works in a boot program:
+// both blocks are released when the manual block ends, and the heap hands
+// the first one out again.
+// targets: x86_64
+// expect-exit: 42
+int32 leave = asm(int32 code) -> {
+    mov eax, 60
+    syscall
+};
+
+boot -> {
+    int64 score = 0;
+    int64 firstAddress = 0;
+    manual {
+        ptr<int32> first = cleanup(malloc(16), free);
+        ptr<int32> second = cleanup(malloc(16), free);
+        firstAddress = addr(first);
+        store(first, 30);
+        store(second, 2);
+        score = deref(first) + deref(second);
+    };
+    manual checked {
+        ptr<int32> again = cleanup(malloc(16), free);
+        store(again, 10);
+        score += deref(again);
+    };
+    manual {
+        ptr<int32> reused = malloc(16);
+        score += (addr(reused) == firstAddress) ? 0 : 100;
+        free(reused);
+    };
+    leave(int32(score));
+    return 0;
+};

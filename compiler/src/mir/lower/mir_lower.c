@@ -50,7 +50,9 @@ bool mr_lower_statement(MirUnitBuildContext *context,
                               "Out of memory while lowering MIR locals.");
                 return false;
             }
-            if (!mr_lower_expression(context, statement->as.local_binding.initializer, &value)) {
+            if (!mr_lower_expression(context, statement->as.local_binding.initializer, &value) ||
+                !mr_coerce_expression_value(context, statement->as.local_binding.initializer,
+                                            &value, statement->as.local_binding.type)) {
                 return false;
             }
             if (is_cell) {
@@ -99,7 +101,9 @@ bool mr_lower_statement(MirUnitBuildContext *context,
             return true;
         }
         if (statement->as.return_expression) {
-            if (!mr_lower_expression(context, statement->as.return_expression, &value)) {
+            if (!mr_lower_expression(context, statement->as.return_expression, &value) ||
+                !mr_coerce_expression_value(context, statement->as.return_expression,
+                                            &value, context->unit->return_type)) {
                 return false;
             }
         } else {
@@ -120,7 +124,9 @@ bool mr_lower_statement(MirUnitBuildContext *context,
         }
         memset(&block->terminator, 0, sizeof(block->terminator));
         block->terminator.kind = MIR_TERM_RETURN;
-        if (statement->as.return_expression) {
+        /* `(p) -> free(p)` returns the result of a call that has none:
+         * there is no value to return. */
+        if (statement->as.return_expression && value.kind != MIR_VALUE_INVALID) {
             block->terminator.as.return_term.has_value = true;
             block->terminator.as.return_term.value = value;
         }
@@ -243,4 +249,51 @@ bool mr_lower_block(MirUnitBuildContext *context, const HirBlock *block) {
         return false;
     }
 
-#include "mir_lower_p2.inc"
+    current_block = mr_current_block(context);
+    if (!current_block) {
+        mr_set_error(context->build,
+                      (AstSourceSpan){0},
+                      NULL,
+                      "Internal error: missing current MIR block at block exit.");
+        return false;
+    }
+
+    if (current_block->terminator.kind == MIR_TERM_NONE) {
+        current_block->terminator.kind = MIR_TERM_RETURN;
+        current_block->terminator.as.return_term.has_value = false;
+    }
+    return true;
+}
+
+bool mr_lower_parameters(MirUnitBuildContext *context,
+                         const HirParameterList *parameters) {
+    size_t i;
+
+    if (!context || !parameters) {
+        return false;
+    }
+
+    for (i = 0; i < parameters->count; i++) {
+        MirLocal local;
+
+        memset(&local, 0, sizeof(local));
+        local.kind = MIR_LOCAL_PARAMETER;
+        local.name = ast_copy_text(parameters->items[i].name);
+        local.symbol = parameters->items[i].symbol;
+        local.type = parameters->items[i].type;
+        local.index = context->unit->local_count;
+        if (!local.name || !mr_append_local(context->unit, local)) {
+            free(local.name);
+            mr_set_error(context->build,
+                          parameters->items[i].source_span,
+                          NULL,
+                          "Out of memory while lowering MIR parameters.");
+            return false;
+        }
+        context->unit->parameter_count++;
+    }
+
+    return true;
+}
+
+

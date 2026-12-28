@@ -1,0 +1,7 @@
+// Default arguments belong to a function's declaration, not to a variable holding it.
+// expect-error: Call expects 2 arguments but got 1. Default arguments are filled in only when a function is called by the name it was declared with
+int32 withDefault = (int32 a, int32 b = 10) -> a + b;
+start -> {
+    int32 held = withDefault;
+    return held(1);
+};

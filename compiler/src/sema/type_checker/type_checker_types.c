@@ -1,4 +1,5 @@
 #include "type_checker_internal.h"
+#include "../../surface/builtins.h"
 
 static bool tc_register_owned_array_extent_block(TypeChecker *checker,
                                                  ArrayExtent *array_extents) {
@@ -6,7 +7,7 @@ static bool tc_register_owned_array_extent_block(TypeChecker *checker,
         return false;
     }
 
-    if (!tc_reserve_items((void **)&checker->owned_array_extent_blocks,
+    if (!calynda_reserve_items((void **)&checker->owned_array_extent_blocks,
                           &checker->owned_array_extent_block_capacity,
                           checker->owned_array_extent_block_count + 1,
                           sizeof(*checker->owned_array_extent_blocks))) {
@@ -320,11 +321,95 @@ CheckedType tc_checked_type_type_param(const char *name) {
     return type;
 }
 
-CheckedType tc_checked_type_function(size_t param_count) {
+/* ---- Function types --------------------------------------------------- */
+
+static bool tc_function_signatures_equal(const CheckedFunctionSignature *left,
+                                         const CheckedFunctionSignature *right) {
+    size_t i;
+
+    if (left == right) {
+        return true;
+    }
+    if (!left || !right ||
+        left->parameter_count != right->parameter_count ||
+        left->has_varargs != right->has_varargs ||
+        !tc_checked_type_equals(left->return_type, right->return_type)) {
+        return false;
+    }
+    for (i = 0; i < left->parameter_count; i++) {
+        if (!tc_checked_type_equals(left->parameter_types[i], right->parameter_types[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * The type of a function that takes `parameters` and returns `return_type`.
+ * A signature is built once for each parameter list and return type, so
+ * asking again for the same function gives the same type.
+ */
+CheckedType tc_checked_type_function(TypeChecker *checker,
+                                     const AstParameterList *parameters,
+                                     CheckedType return_type) {
     CheckedType type = tc_checked_type_invalid();
+    CheckedFunctionSignature *signature;
+    size_t i;
+
+    if (!checker || !parameters) {
+        return type;
+    }
+    for (i = 0; i < checker->function_signature_count; i++) {
+        signature = checker->function_signatures[i];
+        if (signature->parameters == parameters &&
+            tc_checked_type_equals(signature->return_type, return_type)) {
+            type.kind = CHECKED_TYPE_FUNCTION;
+            type.function = signature;
+            return type;
+        }
+    }
+
+    signature = calloc(1, sizeof(*signature));
+    if (signature && parameters->count > 0) {
+        signature->parameter_types = calloc(parameters->count,
+                                            sizeof(*signature->parameter_types));
+    }
+    if (!signature || (parameters->count > 0 && !signature->parameter_types) ||
+        !calynda_reserve_items((void **)&checker->function_signatures,
+                               &checker->function_signature_capacity,
+                               checker->function_signature_count + 1,
+                               sizeof(*checker->function_signatures))) {
+        if (signature) {
+            free(signature->parameter_types);
+        }
+        free(signature);
+        tc_set_error(checker, "Out of memory while recording a function type.");
+        return type;
+    }
+    signature->parameters = parameters;
+    signature->parameter_count = parameters->count;
+    signature->return_type = return_type;
+    checker->function_signatures[checker->function_signature_count++] = signature;
+    for (i = 0; i < parameters->count; i++) {
+        const AstParameter *parameter = &parameters->items[i];
+
+        signature->parameter_types[i] = parameter->is_untyped
+            ? tc_checked_type_external()
+            : tc_checked_type_from_ast_type(checker, &parameter->type);
+        if (parameter->is_varargs) {
+            signature->has_varargs = true;
+        }
+    }
+
     type.kind = CHECKED_TYPE_FUNCTION;
-    type.generic_arg_count = param_count;
+    type.function = signature;
     return type;
+}
+
+/* True for a function value: a function type that is not an array of them. */
+bool tc_checked_type_is_function(CheckedType type) {
+    return type.kind == CHECKED_TYPE_FUNCTION && type.array_depth == 0 &&
+           type.function != NULL;
 }
 
 bool tc_checked_type_is_hetero_array(CheckedType type) {
@@ -338,23 +423,14 @@ bool tc_checked_type_is_hetero_array(CheckedType type) {
 bool tc_checked_type_is_num(CheckedType type) {
     return type.kind == CHECKED_TYPE_NAMED &&
            type.name != NULL &&
-           strcmp(type.name, "num") == 0 &&
+           calynda_builtin_is_constraint_type(type.name) &&
            type.array_depth == 0;
 }
 
+/* Alias spellings never reach the checker (the parser resolves them), so
+ * every primitive is already its own canonical form. */
 AstPrimitiveType tc_primitive_canonical(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_BYTE:   return AST_PRIMITIVE_UINT8;
-    case AST_PRIMITIVE_SBYTE:  return AST_PRIMITIVE_INT8;
-    case AST_PRIMITIVE_SHORT:  return AST_PRIMITIVE_INT16;
-    case AST_PRIMITIVE_INT:    return AST_PRIMITIVE_INT32;
-    case AST_PRIMITIVE_UINT:   return AST_PRIMITIVE_UINT32;
-    case AST_PRIMITIVE_LONG:   return AST_PRIMITIVE_INT64;
-    case AST_PRIMITIVE_ULONG:  return AST_PRIMITIVE_UINT64;
-    case AST_PRIMITIVE_FLOAT:  return AST_PRIMITIVE_FLOAT32;
-    case AST_PRIMITIVE_DOUBLE: return AST_PRIMITIVE_FLOAT64;
-    default:                   return primitive;
-    }
+    return primitive;
 }
 
 bool tc_checked_type_equals(CheckedType left, CheckedType right) {
@@ -372,7 +448,8 @@ bool tc_checked_type_equals(CheckedType left, CheckedType right) {
     }
 
     if (left.kind == CHECKED_TYPE_FUNCTION) {
-        return left.generic_arg_count == right.generic_arg_count;
+        return tc_function_signatures_equal(left.function, right.function) &&
+               tc_checked_type_array_extents_equal(left, right);
     }
 
     return tc_primitive_canonical(left.primitive) == tc_primitive_canonical(right.primitive) &&
@@ -394,6 +471,7 @@ bool tc_checked_type_is_string(CheckedType type) {
 bool tc_checked_type_has_length_member(CheckedType type) {
     return tc_checked_type_is_string(type) ||
            (type.kind == CHECKED_TYPE_VALUE && type.array_depth > 0) ||
+           (type.kind == CHECKED_TYPE_FUNCTION && type.array_depth > 0) ||
            tc_checked_type_is_hetero_array(type);
 }
 
@@ -411,106 +489,75 @@ bool tc_checked_type_is_integral(CheckedType type) {
 bool tc_checked_type_is_reference_like(CheckedType type) {
     return (type.kind == CHECKED_TYPE_VALUE &&
             (type.array_depth > 0 || type.primitive == AST_PRIMITIVE_STRING)) ||
+           type.kind == CHECKED_TYPE_FUNCTION ||
            type.kind == CHECKED_TYPE_EXTERNAL;
 }
 
 bool tc_primitive_is_float(AstPrimitiveType primitive) {
-    return primitive == AST_PRIMITIVE_FLOAT32 || primitive == AST_PRIMITIVE_FLOAT64;
+    return ast_primitive_is_float(primitive);
 }
 
+/* "Integral" here means usable in arithmetic: integers, floats and char. */
 bool tc_primitive_is_integral(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_SBYTE:
-    case AST_PRIMITIVE_SHORT:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_UINT:
-    case AST_PRIMITIVE_FLOAT:
-    case AST_PRIMITIVE_DOUBLE:
+    switch (ast_primitive_kind(primitive)) {
+    case AST_PRIMITIVE_KIND_SIGNED:
+    case AST_PRIMITIVE_KIND_UNSIGNED:
+    case AST_PRIMITIVE_KIND_FLOAT:
+    case AST_PRIMITIVE_KIND_CHAR:
         return true;
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
+    case AST_PRIMITIVE_KIND_BOOL:
+    case AST_PRIMITIVE_KIND_STRING:
         return false;
     }
-
     return false;
 }
 
+/* Width used to pick the result type of arithmetic; 0 for non-numbers. */
 int tc_primitive_width(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_SBYTE:
-        return 8;
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_SHORT:
-        return 16;
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_UINT:
-    case AST_PRIMITIVE_FLOAT:
-        return 32;
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_DOUBLE:
-        return 64;
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
-        return 0;
-    }
-
-    return 0;
+    return tc_primitive_is_integral(primitive) ? ast_primitive_value_bits(primitive) : 0;
 }
 
+/*
+ * Signedness used to pick the result type of arithmetic. A char counts as
+ * signed: a code point always fits a signed 32-bit integer, so `c + 1` is an
+ * int32 rather than being widened to int64.
+ */
 bool tc_primitive_is_signed(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_SBYTE:
-    case AST_PRIMITIVE_SHORT:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_FLOAT:
-    case AST_PRIMITIVE_DOUBLE:
+    switch (ast_primitive_kind(primitive)) {
+    case AST_PRIMITIVE_KIND_SIGNED:
+    case AST_PRIMITIVE_KIND_FLOAT:
+    case AST_PRIMITIVE_KIND_CHAR:
         return true;
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_UINT:
+    case AST_PRIMITIVE_KIND_UNSIGNED:
+    case AST_PRIMITIVE_KIND_BOOL:
+    case AST_PRIMITIVE_KIND_STRING:
         return false;
     }
-
     return false;
 }
-#include "type_checker_types_p2.inc"
+
+AstPrimitiveType tc_signed_primitive_for_width(int width) {
+    if (width <= 8) {
+        return AST_PRIMITIVE_INT8;
+    }
+    if (width <= 16) {
+        return AST_PRIMITIVE_INT16;
+    }
+    if (width <= 32) {
+        return AST_PRIMITIVE_INT32;
+    }
+    return AST_PRIMITIVE_INT64;
+}
+
+AstPrimitiveType tc_unsigned_primitive_for_width(int width) {
+    if (width <= 8) {
+        return AST_PRIMITIVE_UINT8;
+    }
+    if (width <= 16) {
+        return AST_PRIMITIVE_UINT16;
+    }
+    if (width <= 32) {
+        return AST_PRIMITIVE_UINT32;
+    }
+    return AST_PRIMITIVE_UINT64;
+}

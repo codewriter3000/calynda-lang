@@ -44,6 +44,16 @@ bool tc_check_binary_operator(TypeChecker *checker,
                             tc_binary_operator_name(operator));
             return false;
         }
+        if (tc_checked_type_is_function(left_type) && tc_checked_type_is_function(right_type)) {
+            /* Naming a function makes a new function value each time, so
+             * two of them never compare equal, even to themselves. */
+            tc_set_error_at(checker,
+                            expression->source_span,
+                            NULL,
+                            "Operator '%s' cannot compare two functions. A function value can only be compared with null.",
+                            tc_binary_operator_name(operator));
+            return false;
+        }
         if (tc_checked_type_equals(left_type, right_type) ||
             (tc_checked_type_is_numeric(left_type) && tc_checked_type_is_numeric(right_type)) ||
             ((left_type.kind == CHECKED_TYPE_NULL && tc_checked_type_is_reference_like(right_type)) ||
@@ -90,8 +100,13 @@ bool tc_check_binary_operator(TypeChecker *checker,
         }
         if ((left_type.kind == CHECKED_TYPE_EXTERNAL || right_type.kind == CHECKED_TYPE_EXTERNAL) &&
             left_type.kind != CHECKED_TYPE_VOID && right_type.kind != CHECKED_TYPE_VOID) {
-            *result_type = tc_checked_type_external();
-            return true;
+            tc_set_error_at(checker,
+                            expression->source_span,
+                            NULL,
+                            "Operator '%s' requires an explicit cast on an untyped value: its type is only known at run time. Write int32(value) %s ... for example.",
+                            tc_binary_operator_name(operator),
+                            tc_binary_operator_name(operator));
+            return false;
         }
         break;
 
@@ -104,8 +119,13 @@ bool tc_check_binary_operator(TypeChecker *checker,
         }
         if ((left_type.kind == CHECKED_TYPE_EXTERNAL || right_type.kind == CHECKED_TYPE_EXTERNAL) &&
             left_type.kind != CHECKED_TYPE_VOID && right_type.kind != CHECKED_TYPE_VOID) {
-            *result_type = tc_checked_type_external();
-            return true;
+            tc_set_error_at(checker,
+                            expression->source_span,
+                            NULL,
+                            "Operator '%s' requires an explicit cast on an untyped value: its type is only known at run time. Write int32(value) %s ... for example.",
+                            tc_binary_operator_name(operator),
+                            tc_binary_operator_name(operator));
+            return false;
         }
         break;
 
@@ -116,8 +136,13 @@ bool tc_check_binary_operator(TypeChecker *checker,
         }
         if ((left_type.kind == CHECKED_TYPE_EXTERNAL || right_type.kind == CHECKED_TYPE_EXTERNAL) &&
             left_type.kind != CHECKED_TYPE_VOID && right_type.kind != CHECKED_TYPE_VOID) {
-            *result_type = tc_checked_type_external();
-            return true;
+            tc_set_error_at(checker,
+                            expression->source_span,
+                            NULL,
+                            "Operator '%s' requires an explicit cast on an untyped value: its type is only known at run time. Write int32(value) %s ... for example.",
+                            tc_binary_operator_name(operator),
+                            tc_binary_operator_name(operator));
+            return false;
         }
         break;
     }
@@ -239,4 +264,50 @@ bool tc_expression_is_assignment_target(TypeChecker *checker,
             const Scope *root_scope = symbol_table_root_scope(checker->symbols);
             const Symbol *symbol = NULL;
 
-#include "type_checker_ops_p2.inc"
+            if (!target_info) {
+                return false;
+            }
+            target_type = tc_type_check_source_type(target_info);
+            symbol = root_scope && target_type.name
+                ? scope_lookup_local(root_scope, target_type.name)
+                : NULL;
+            if (!symbol && target_type.name) {
+                symbol = symbol_table_find_import(checker->symbols, target_type.name);
+            }
+            if ((strcmp(expression->as.member.member, "tag") == 0 ||
+                 strcmp(expression->as.member.member, "payload") == 0) &&
+                symbol && symbol->kind == SYMBOL_KIND_UNION) {
+                return false;
+            }
+            if (strcmp(expression->as.member.member, "length") == 0 &&
+                tc_checked_type_has_length_member(target_type)) {
+                return false;
+            }
+            if (strcmp(expression->as.member.member, "value") == 0 &&
+                target_type.kind == CHECKED_TYPE_NAMED &&
+                target_type.array_depth == 0 &&
+                target_type.name != NULL &&
+                strcmp(target_type.name, "mmio") == 0) {
+                return true;
+            }
+            /*
+             * Nothing else has members that can be assigned: arrays, strings,
+             * unions, packages and untyped values only expose read-only
+             * members. (This used to be accepted for untyped values and fail
+             * when the program ran.)
+             */
+            return false;
+        }
+
+    case AST_EXPR_GROUPING:
+        return tc_expression_is_assignment_target(checker,
+                                                  expression->as.grouping.inner,
+                                                  root_symbol);
+
+    case AST_EXPR_DISCARD:
+        return true;
+
+    default:
+        return false;
+    }
+}

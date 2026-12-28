@@ -1,0 +1,7 @@
+// An untyped value cannot stand in for a typed function: nothing checks its signature.
+// expect-error: Cannot assign expression of type <external> to local 'typed' of type (int32) -> int32
+int32 run = (var f, int32 v) -> {
+    (int32) -> int32 typed = f;
+    return typed(v);
+};
+start -> 0;

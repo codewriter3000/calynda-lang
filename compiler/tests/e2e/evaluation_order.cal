@@ -1,0 +1,35 @@
+// Operands are evaluated left to right, even when a later one changes an earlier variable.
+// expect-stdout: 1 11
+// expect-stdout: 1121
+// expect-stdout: 52
+// expect-stdout: 111
+// expect-stdout: [31, 41]
+// expect-stdout: 6 505 6 10 4 2 2 3
+import io.stdlib;
+int32 shared = 1;
+int32 bump = () -> {
+    shared += 10;
+    return shared;
+};
+int32 pair = (int32 a, int32 b) -> a * 100 + b;
+start -> {
+    stdlib.print(`${shared} ${bump()}`);
+    stdlib.print(pair(shared, bump()));
+    int32 sum = shared + bump();
+    stdlib.print(sum);
+    int32 local = 1;
+    var grow = () -> { local += 10; return local; };
+    stdlib.print(pair(local, grow()));
+    int32[] pairs = [shared, bump()];
+    stdlib.print(pairs);
+    int32 x = 1;
+    int32 y = x + (x = 5);
+    int32 z = pair(x, x++);
+    shared = 0;
+    shared += bump();
+    int32[] cells = [1, 2, 3];
+    int32 k = 0;
+    int32 picked = cells[k] + cells[k = 2];
+    stdlib.print(`${y} ${z} ${x} ${shared} ${picked} ${k} ${k++} ${k}`);
+    return 0;
+};

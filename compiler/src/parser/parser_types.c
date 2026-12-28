@@ -51,6 +51,160 @@ bool parser_parse_qualified_name(Parser *parser, AstQualifiedName *name) {
     return true;
 }
 
+/* Zero or more `[]` or `[n]` after a type. Frees `type` on failure. */
+static bool parse_array_dimensions(Parser *parser, AstType *type) {
+    while (parser_match(parser, TOK_LBRACKET)) {
+        if (parser_match(parser, TOK_INT_LIT)) {
+            char *size_literal = parser_copy_token_text(parser_previous_token(parser));
+            bool ok;
+
+            if (!size_literal) {
+                parser_set_oom_error(parser);
+                ast_type_free(type);
+                return false;
+            }
+
+            if (!parser_consume(parser, TOK_RBRACKET,
+                                "Expected ']' after sized array dimension.")) {
+                free(size_literal);
+                ast_type_free(type);
+                return false;
+            }
+
+            ok = ast_type_add_dimension(type, true, size_literal);
+            free(size_literal);
+            if (!ok) {
+                parser_set_oom_error(parser);
+                ast_type_free(type);
+                return false;
+            }
+        } else {
+            if (!parser_consume(parser, TOK_RBRACKET,
+                                "Expected ']' after array dimension.")) {
+                ast_type_free(type);
+                return false;
+            }
+
+            if (!ast_type_add_dimension(type, false, NULL)) {
+                parser_set_oom_error(parser);
+                ast_type_free(type);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/*
+ * A function type, `(int32, string) -> bool`, or one in parentheses so that
+ * it can be an array element: `((int32) -> int32)[]`. Both start with "(",
+ * and which one it is shows only after the matching ")": a function type
+ * continues with "->".
+ *
+ * A parameter is a type, `var` for an untyped parameter, or `Type...` for a
+ * trailing variable-length one. Parameters are not named.
+ */
+static bool parse_function_type(Parser *parser, AstType *type) {
+    AstType function_type;
+    AstParameterList *parameters;
+    const Token *open_token = parser_current_token(parser);
+    bool only_plain_types = true;
+
+    memset(&function_type, 0, sizeof(function_type));
+    function_type.kind = AST_TYPE_FUNCTION;
+    parameters = calloc(1, sizeof(*parameters));
+    if (!parameters) {
+        parser_set_oom_error(parser);
+        return false;
+    }
+    ast_parameter_list_init(parameters);
+    parameters->types_only = true;
+    function_type.function_parameters = parameters;
+
+    parser_advance(parser); /* ( */
+    while (!parser_check(parser, TOK_RPAREN)) {
+        AstParameter parameter;
+        const Token *parameter_token = parser_current_token(parser);
+        char name[32];
+
+        memset(&parameter, 0, sizeof(parameter));
+        parameter.name_span = parser_source_span(parameter_token);
+        if (parser_match(parser, TOK_VAR)) {
+            parameter.is_untyped = true;
+            only_plain_types = false;
+        } else if (!parser_parse_type(parser, &parameter.type)) {
+            ast_type_free(&function_type);
+            return false;
+        }
+        if (!parameter.is_untyped && parser_match(parser, TOK_ELLIPSIS)) {
+            parameter.is_varargs = true;
+            only_plain_types = false;
+        }
+        if (parser_check(parser, TOK_IDENTIFIER)) {
+            parser_set_error(parser, *parser_current_token(parser),
+                             "A function type lists parameter types only, as in (int32, string) -> bool. Remove the parameter name.");
+            ast_type_free(&parameter.type);
+            ast_type_free(&function_type);
+            return false;
+        }
+        snprintf(name, sizeof(name), "argument %zu", parameters->count + 1);
+        parameter.name = ast_copy_text(name);
+        if (!parameter.name || !parser_add_parameter(parser, parameters, &parameter)) {
+            if (!parameter.name) {
+                parser_set_oom_error(parser);
+                ast_type_free(&parameter.type);
+            }
+            ast_type_free(&function_type);
+            return false;
+        }
+        if (parameters->items[parameters->count - 1].is_varargs) {
+            break;
+        }
+        if (!parser_match(parser, TOK_COMMA)) {
+            break;
+        }
+    }
+    if (!parser_consume(parser, TOK_RPAREN, "Expected ')' after function type parameters.")) {
+        ast_type_free(&function_type);
+        return false;
+    }
+
+    if (!parser_match(parser, TOK_ARROW)) {
+        /* "(" Type ")" with no arrow: parentheses around a function type. */
+        if (parameters->count == 1 && only_plain_types &&
+            parameters->items[0].type.kind == AST_TYPE_FUNCTION) {
+            AstType inner = parameters->items[0].type;
+
+            memset(&parameters->items[0].type, 0, sizeof(parameters->items[0].type));
+            ast_type_free(&function_type);
+            if (!parse_array_dimensions(parser, &inner)) {
+                return false;
+            }
+            *type = inner;
+            return true;
+        }
+        parser_set_error(parser, *open_token,
+                         "Expected '->' and a return type after the parameter types of a function type.");
+        ast_type_free(&function_type);
+        return false;
+    }
+
+    function_type.function_return_type = calloc(1, sizeof(AstType));
+    if (!function_type.function_return_type) {
+        parser_set_oom_error(parser);
+        ast_type_free(&function_type);
+        return false;
+    }
+    if (!parser_parse_type(parser, function_type.function_return_type)) {
+        free(function_type.function_return_type);
+        function_type.function_return_type = NULL;
+        ast_type_free(&function_type);
+        return false;
+    }
+    *type = function_type;
+    return true;
+}
+
 bool parser_parse_type(Parser *parser, AstType *type) {
     AstType parsed_type;
 
@@ -60,6 +214,10 @@ bool parser_parse_type(Parser *parser, AstType *type) {
         ast_type_init_void(&parsed_type);
         *type = parsed_type;
         return true;
+    }
+
+    if (parser_check(parser, TOK_LPAREN)) {
+        return parse_function_type(parser, type);
     }
 
     if (parser_match(parser, TOK_ARR) || parser_match(parser, TOK_PTR) ||
@@ -142,45 +300,8 @@ bool parser_parse_type(Parser *parser, AstType *type) {
         }
     }
 
-    /* Optional array dimensions. */
-    while (parser_match(parser, TOK_LBRACKET)) {
-        if (parser_match(parser, TOK_INT_LIT)) {
-            char *size_literal = parser_copy_token_text(parser_previous_token(parser));
-            bool ok;
-
-            if (!size_literal) {
-                parser_set_oom_error(parser);
-                ast_type_free(&parsed_type);
-                return false;
-            }
-
-            if (!parser_consume(parser, TOK_RBRACKET,
-                                "Expected ']' after sized array dimension.")) {
-                free(size_literal);
-                ast_type_free(&parsed_type);
-                return false;
-            }
-
-            ok = ast_type_add_dimension(&parsed_type, true, size_literal);
-            free(size_literal);
-            if (!ok) {
-                parser_set_oom_error(parser);
-                ast_type_free(&parsed_type);
-                return false;
-            }
-        } else {
-            if (!parser_consume(parser, TOK_RBRACKET,
-                                "Expected ']' after array dimension.")) {
-                ast_type_free(&parsed_type);
-                return false;
-            }
-
-            if (!ast_type_add_dimension(&parsed_type, false, NULL)) {
-                parser_set_oom_error(parser);
-                ast_type_free(&parsed_type);
-                return false;
-            }
-        }
+    if (!parse_array_dimensions(parser, &parsed_type)) {
+        return false;
     }
 
     *type = parsed_type;
@@ -247,4 +368,60 @@ bool parser_parse_parameter_list(Parser *parser, AstParameterList *list,
         AstParameter parameter;
         const Token *name_token;
 
-#include "parser_types_p2.inc"
+        memset(&parameter, 0, sizeof(parameter));
+        if (parser_match(parser, TOK_PIPE) && parser_check(parser, TOK_VAR)) {
+            parser_advance(parser); /* consume TOK_VAR */
+            parameter.is_untyped = true;
+            parameter.is_block = true;
+        } else if (parser_match(parser, TOK_VAR)) {
+            parameter.is_untyped = true;
+        } else if (parser_check(parser, TOK_IDENTIFIER) &&
+                   (parser_token_at(parser, parser->current + 1)->type == TOK_COMMA ||
+                    parser_token_at(parser, parser->current + 1)->type == TOK_RPAREN ||
+                    parser_token_at(parser, parser->current + 1)->type == TOK_ASSIGN)) {
+            /* bare shorthand: untyped parameter with just a name, no type annotation */
+            parameter.is_untyped = true;
+        } else if (!parser_parse_type(parser, &parameter.type)) {
+            ast_parameter_list_free(list);
+            return false;
+        }
+
+        if (!parameter.is_untyped && parser_match(parser, TOK_ELLIPSIS)) {
+            parameter.is_varargs = true;
+        }
+
+        name_token = parser_current_token(parser);
+        parameter.name = parser_consume_identifier(parser, "Expected parameter name.");
+        if (!parameter.name) {
+            ast_type_free(&parameter.type);
+            ast_parameter_list_free(list);
+            return false;
+        }
+        parameter.name_span = parser_source_span(name_token);
+
+        if (parser_match(parser, TOK_ASSIGN)) {
+            parameter.default_expr = parse_expression_node(parser);
+            if (!parameter.default_expr) {
+                ast_type_free(&parameter.type);
+                free(parameter.name);
+                ast_parameter_list_free(list);
+                return false;
+            }
+        }
+
+        if (!parser_add_parameter(parser, list, &parameter)) {
+            ast_parameter_list_free(list);
+            return false;
+        }
+
+        if (parameter.is_varargs) {
+            break;
+        }
+
+        if (!parser_match(parser, TOK_COMMA)) {
+            break;
+        }
+    }
+
+    return true;
+}

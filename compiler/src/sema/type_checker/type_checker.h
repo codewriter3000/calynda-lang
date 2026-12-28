@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "diagnostic.h"
 
 typedef enum {
     CHECKED_TYPE_INVALID = 0,
@@ -19,6 +20,8 @@ typedef enum {
     CHECKED_TYPE_FUNCTION
 } CheckedTypeKind;
 
+typedef struct CheckedFunctionSignature CheckedFunctionSignature;
+
 typedef struct {
     CheckedTypeKind  kind;
     AstPrimitiveType primitive;
@@ -27,7 +30,24 @@ typedef struct {
     const char      *name;             /* for CHECKED_TYPE_NAMED / TYPE_PARAM */
     size_t           generic_arg_count; /* for CHECKED_TYPE_NAMED */
     bool             is_bounds_checked; /* for ptr<T, checked> */
+    /* For CHECKED_TYPE_FUNCTION: what it takes and returns. Owned by the
+     * type checker, so it must not be read after type_checker_free. */
+    const CheckedFunctionSignature *function;
 } CheckedType;
+
+/*
+ * The type of a function value, `(int32, string) -> bool`. Two function
+ * types are the same type when their signatures match.
+ */
+struct CheckedFunctionSignature {
+    CheckedType             return_type;
+    size_t                  parameter_count;
+    CheckedType            *parameter_types; /* an untyped parameter is <external> */
+    bool                    has_varargs;     /* the last parameter takes the rest */
+    /* Where the parameters were written: a lambda's parameter list (with
+     * names and defaults) or a function type's (types only). */
+    const AstParameterList *parameters;
+};
 
 typedef struct {
     CheckedType             type;
@@ -54,12 +74,7 @@ typedef struct {
     bool          is_resolving;
 } TypeCheckSymbolEntry;
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} TypeCheckError;
+typedef CalyndaDiagnostic TypeCheckError;
 
 typedef struct {
     TypeCheckError error;
@@ -79,6 +94,9 @@ typedef struct {
     ArrayExtent               **owned_array_extent_blocks;
     size_t                      owned_array_extent_block_count;
     size_t                      owned_array_extent_block_capacity;
+    CheckedFunctionSignature  **function_signatures;
+    size_t                      function_signature_count;
+    size_t                      function_signature_capacity;
     TypeCheckNotice            *warnings;
     size_t                      warning_count;
     size_t                      warning_capacity;
@@ -87,6 +105,8 @@ typedef struct {
     size_t                      advisory_capacity;
     TypeCheckError              error;
     bool                        has_error;
+    /* Callee of the call being checked, when it names io.stdlib.print/input. */
+    const AstExpression *direct_stdlib_callee;
     /* Non-local return context: the expected return type of the innermost enclosing
        lambda/start whose return type is known; used to type-check |var arguments. */
     CheckedType                 outer_return_type;

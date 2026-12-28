@@ -1,0 +1,8 @@
+// expect-stdout: 5
+import io.stdlib;
+start -> {
+    Atomic<int32> a = Atomic.new(3);
+    a.store(5);
+    stdlib.print(`${a.load()}`);
+    return 0;
+};

@@ -134,6 +134,28 @@ static bool tr_resolve_declared_type_impl(TypeResolver *resolver,
         }
 
         resolved_type = tr_resolved_type_void();
+    } else if (type->kind == AST_TYPE_FUNCTION) {
+        size_t i;
+
+        for (i = 0; type->function_parameters && i < type->function_parameters->count; i++) {
+            const AstParameter *parameter = &type->function_parameters->items[i];
+
+            if (!parameter->is_untyped &&
+                !tr_resolve_declared_type_impl(resolver, &parameter->type, primary_span,
+                                               subject_kind, subject_name, false,
+                                               alias_stack, alias_stack_count)) {
+                return false;
+            }
+        }
+        if (!tr_resolve_declared_type_impl(resolver, type->function_return_type, primary_span,
+                                           subject_kind, subject_name, true,
+                                           alias_stack, alias_stack_count)) {
+            return false;
+        }
+        memset(&resolved_type, 0, sizeof(resolved_type));
+        resolved_type.kind = RESOLVED_TYPE_FUNCTION;
+        resolved_type.function_type = type;
+        resolved_type.array_depth = type->dimension_count;
     } else if (type->kind == AST_TYPE_THREAD) {
         resolved_type = tr_resolved_type_named("Thread", 0, type->dimension_count);
     } else if (type->kind == AST_TYPE_MUTEX) {
@@ -262,4 +284,95 @@ bool tr_resolve_binding_decl(TypeResolver *resolver, const AstBindingDecl *bindi
         return true;
     }
 
-#include "type_resolution_resolve_p2.inc"
+    if (binding_decl->is_inferred_type) {
+        return true;
+    }
+
+    return tr_resolve_declared_type(resolver,
+                                    &binding_decl->declared_type,
+                                    binding_decl->name_span,
+                                    "Top-level binding",
+                                    binding_decl->name,
+                                    true);
+}
+
+bool tr_resolve_start_decl(TypeResolver *resolver, const AstStartDecl *start_decl) {
+    size_t i;
+
+    if (!start_decl) {
+        return true;
+    }
+
+    for (i = 0; i < start_decl->parameters.count; i++) {
+        if (!tr_resolve_parameter(resolver, &start_decl->parameters.items[i])) {
+            return false;
+        }
+    }
+
+    if (start_decl->body.kind == AST_LAMBDA_BODY_BLOCK) {
+        return tr_resolve_block(resolver, start_decl->body.as.block);
+    }
+
+    return tr_resolve_expression(resolver, start_decl->body.as.expression);
+}
+
+bool tr_resolve_block(TypeResolver *resolver, const AstBlock *block) {
+    size_t i;
+
+    if (!block) {
+        return true;
+    }
+
+    for (i = 0; i < block->statement_count; i++) {
+        if (!resolve_statement(resolver, block->statements[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool resolve_statement(TypeResolver *resolver, const AstStatement *statement) {
+    if (!statement) {
+        return true;
+    }
+
+    switch (statement->kind) {
+    case AST_STMT_LOCAL_BINDING:
+        if (!statement->as.local_binding.is_inferred_type &&
+            !tr_resolve_declared_type(resolver,
+                                      &statement->as.local_binding.declared_type,
+                                      statement->as.local_binding.name_span,
+                                      "Local",
+                                      statement->as.local_binding.name,
+                                      true)) {
+            return false;
+        }
+        return tr_resolve_expression(resolver, statement->as.local_binding.initializer);
+
+    case AST_STMT_RETURN:
+        return tr_resolve_expression(resolver, statement->as.return_expression);
+
+    case AST_STMT_EXIT:
+        return true;
+
+    case AST_STMT_THROW:
+        return tr_resolve_expression(resolver, statement->as.throw_expression);
+
+    case AST_STMT_EXPRESSION:
+        return tr_resolve_expression(resolver, statement->as.expression);
+
+    case AST_STMT_MANUAL:
+        if (statement->as.manual.body) {
+            return tr_resolve_block(resolver, statement->as.manual.body);
+        }
+        return true;
+    case AST_STMT_SWAP:
+        return tr_resolve_expression(resolver, statement->as.swap.left) &&
+               tr_resolve_expression(resolver, statement->as.swap.right);
+    case AST_STMT_INLINE_ASM:
+        return true;
+    }
+
+    return false;
+}

@@ -1,0 +1,17 @@
+// expect-stdout: abcdef
+// expect-stdout: hello, world!
+// expect-stdout: 6 true false false true true true
+import io.stdlib;
+
+string greet = (string name) -> "hello, " + name + "!";
+
+start -> {
+    string s = "abc";
+    s += "def";
+    string t = "abcdef";
+    string n = null;
+    stdlib.print(s);
+    stdlib.print(greet("world"));
+    stdlib.print(`${s.length} ${s == t} ${s != t} ${s == "abcdeX"} ${s != "x"} ${n == null} ${("a" + "b") == "ab"}`);
+    return s == t ? 0 : 1;
+};

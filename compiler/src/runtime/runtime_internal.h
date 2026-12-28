@@ -33,16 +33,62 @@ _Noreturn void rt_fatalf(int exit_code, const char *format, ...)
 void rt_describe_word(CalyndaRtWord word, char *buffer, size_t buffer_size);
 CalyndaRtWord rt_make_object_word(void *pointer);
 CalyndaRtString *rt_new_string_object(const char *bytes, size_t length);
-CalyndaRtArray *rt_new_array_object(size_t element_count, const CalyndaRtWord *elements);
+CalyndaRtArray *rt_new_array_object(size_t element_count,
+                                    const CalyndaRtWord *elements,
+                                    CalyndaRtTypeTag element_tag);
 CalyndaRtClosure *rt_new_closure_object(CalyndaRtClosureEntry code_ptr,
                                         size_t capture_count,
                                         const CalyndaRtWord *captures);
 
 /* runtime_format.c — formatting utilities */
 bool rt_format_word_internal(CalyndaRtWord word, char *buffer, size_t buffer_size);
-bool rt_format_hetero_array_text(const CalyndaRtHeteroArray *array,
-                                 char *buffer,
-                                 size_t buffer_size);
+/* Formats a word whose static type the compiler supplied. Scalars are never
+ * inspected as pointers. */
+bool rt_format_typed_word(CalyndaRtWord word,
+                          CalyndaRtTypeTag tag,
+                          char *buffer,
+                          size_t buffer_size);
+/* True for types whose words are plain numbers, never object pointers. */
+bool rt_type_tag_is_scalar(CalyndaRtTypeTag tag);
+/* Growable text for formatting; start from {0} and release with rt_text_free. */
+typedef struct {
+    char  *data;
+    size_t length;
+    size_t capacity;
+} RtText;
+void rt_text_free(RtText *text);
+/*
+ * Floats: a float64 word holds the bits of a double. A float32 word also
+ * holds a double, one whose value float32 can represent exactly, so every
+ * float is read the same way.
+ */
+static inline double rt_double_from_word(CalyndaRtWord word) {
+    double value;
+
+    memcpy(&value, &word, sizeof(value));
+    return value;
+}
+
+static inline CalyndaRtWord rt_word_from_double(double value) {
+    CalyndaRtWord word;
+
+    memcpy(&word, &value, sizeof(word));
+    return word;
+}
+
+/* Boxed scalars: see CalyndaRtBox. */
+CalyndaRtWord rt_box_scalar(CalyndaRtWord payload, CalyndaRtTypeTag tag);
+/* If `word` is a box, stores its payload and tag and returns true. */
+bool rt_unbox(CalyndaRtWord word, CalyndaRtWord *payload_out, CalyndaRtTypeTag *tag_out);
+/* Full type text of a dynamic value, e.g. "int32", "string", "int32[]". */
+void rt_dynamic_type_text(CalyndaRtWord value, char *buffer, size_t buffer_size);
+bool rt_text_append(RtText *text, const char *bytes, size_t length);
+bool rt_text_append_cstr(RtText *text, const char *bytes);
+/* Appends a formatted value in full; these never truncate. */
+bool rt_text_append_word(RtText *text, CalyndaRtWord word);
+bool rt_text_append_typed(RtText *text, CalyndaRtWord word, CalyndaRtTypeTag tag);
+bool rt_write_word(FILE *out, CalyndaRtWord word);
+CalyndaRtWord rt_read_input_line(void);
 CalyndaRtWord rt_word_from_signed(long long value);
 long long rt_signed_from_word(CalyndaRtWord value);
 bool rt_is_runtime_string_word(CalyndaRtWord word);

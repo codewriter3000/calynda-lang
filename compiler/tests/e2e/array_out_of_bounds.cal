@@ -1,0 +1,6 @@
+// expect-exit: 70
+// expect-runtime-error: out of bounds
+start -> {
+    int32[] xs = [1, 2, 3];
+    return xs[5];
+};

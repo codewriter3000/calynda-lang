@@ -1,0 +1,24 @@
+// expect-stdout: 45.5 2.43290200817664e+18 2.3333333 1.0 [1.5, 0.25] 3.0 16777216.0 10.0
+// expect-stdout: 0.3333333333333333
+// expect-stdout: 0.33333334
+import io.stdlib;
+float64 hyp = (float64 a, float64 b, float64 c, float64 d, float64 e, float64 f, float64 g, float64 h, float64 i) -> a + b + c + d + e + f + g + h + i;
+float64 fact = (int32 n) -> n <= 1 ? 1.0 : n * fact(n - 1);
+float32 avg3 = (float32 a, float32 b, float32 c) -> (a + b + c) / 3;
+start -> {
+    float64 total = 0.0;
+    int32 i = 0;
+    var bump = () -> { total += 0.5; };
+    bump();
+    bump();
+    float64[] grid = [0.5, 0.25];
+    grid[0] += 1;
+    float64 x = 10;
+    x = 3;
+    float32 y = 16777217;
+    Future<float64> pending = spawn () -> 2.5 * 4.0;
+    stdlib.print(`${hyp(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5)} ${fact(20)} ${avg3(1.0, 2.0, 4.0)} ${total} ${grid} ${x} ${y} ${pending.get()}`);
+    stdlib.print(1.0 / 3.0);
+    stdlib.print(float32(1.0) / 3);
+    return 0;
+};

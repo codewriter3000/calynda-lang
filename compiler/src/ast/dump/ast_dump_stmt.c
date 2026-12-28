@@ -4,34 +4,34 @@ bool ast_dump_statement(AstDumpBuilder *builder, const AstStatement *statement,
                         int indent) {
     if (!statement) {
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "<null statement>") &&
+               calynda_text_append(builder, "<null statement>") &&
                ast_dump_builder_finish_line(builder);
     }
 
     switch (statement->kind) {
     case AST_STMT_LOCAL_BINDING:
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "LocalBindingStmt name=") &&
-               ast_dump_builder_append(builder,
+               calynda_text_append(builder, "LocalBindingStmt name=") &&
+               calynda_text_append(builder,
                               statement->as.local_binding.name
                                   ? statement->as.local_binding.name
                                   : "<null>") &&
-               ast_dump_builder_append(builder, " type=") &&
+               calynda_text_append(builder, " type=") &&
                ast_dump_type(builder, &statement->as.local_binding.declared_type,
                          statement->as.local_binding.is_inferred_type) &&
-               ast_dump_builder_append(builder,
+               calynda_text_append(builder,
                               statement->as.local_binding.is_final
                                   ? " final=true"
                                   : " final=false") &&
                (!statement->as.local_binding.is_internal ||
-                ast_dump_builder_append(builder, " internal=true")) &&
+                calynda_text_append(builder, " internal=true")) &&
                ast_dump_builder_finish_line(builder) &&
                ast_dump_expression_label(builder, indent + 1, "Initializer",
                                      statement->as.local_binding.initializer);
 
     case AST_STMT_RETURN:
         if (!(ast_dump_builder_start_line(builder, indent) &&
-              ast_dump_builder_append(builder, "ReturnStmt") &&
+              calynda_text_append(builder, "ReturnStmt") &&
               ast_dump_builder_finish_line(builder))) {
             return false;
         }
@@ -45,19 +45,19 @@ bool ast_dump_statement(AstDumpBuilder *builder, const AstStatement *statement,
 
     case AST_STMT_EXIT:
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "ExitStmt") &&
+               calynda_text_append(builder, "ExitStmt") &&
                ast_dump_builder_finish_line(builder);
 
     case AST_STMT_THROW:
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "ThrowStmt") &&
+               calynda_text_append(builder, "ThrowStmt") &&
                ast_dump_builder_finish_line(builder) &&
                ast_dump_expression_label(builder, indent + 1, "Value",
                                      statement->as.throw_expression);
 
     case AST_STMT_EXPRESSION:
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "ExpressionStmt") &&
+               calynda_text_append(builder, "ExpressionStmt") &&
                ast_dump_builder_finish_line(builder) &&
                ast_dump_expression_label(builder, indent + 1, "Expression",
                                      statement->as.expression);
@@ -66,7 +66,7 @@ bool ast_dump_statement(AstDumpBuilder *builder, const AstStatement *statement,
         const char *label = statement->as.manual.is_checked
                             ? "ManualStmt checked" : "ManualStmt";
         if (!(ast_dump_builder_start_line(builder, indent) &&
-              ast_dump_builder_append(builder, label) &&
+              calynda_text_append(builder, label) &&
               ast_dump_builder_finish_line(builder))) {
             return false;
         }
@@ -76,7 +76,7 @@ bool ast_dump_statement(AstDumpBuilder *builder, const AstStatement *statement,
 
     case AST_STMT_SWAP:
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "SwapStmt") &&
+               calynda_text_append(builder, "SwapStmt") &&
                ast_dump_builder_finish_line(builder) &&
                ast_dump_expression_label(builder, indent + 1, "Left",
                                          statement->as.swap.left) &&
@@ -88,8 +88,8 @@ bool ast_dump_statement(AstDumpBuilder *builder, const AstStatement *statement,
 
         snprintf(len_buf, sizeof(len_buf), "%zu", statement->as.inline_asm.body_length);
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "InlineAsmStmt body_length=") &&
-               ast_dump_builder_append(builder, len_buf) &&
+               calynda_text_append(builder, "InlineAsmStmt body_length=") &&
+               calynda_text_append(builder, len_buf) &&
                ast_dump_builder_finish_line(builder);
     }
     }
@@ -102,12 +102,12 @@ bool ast_dump_block(AstDumpBuilder *builder, const AstBlock *block, int indent) 
 
     if (!block) {
         return ast_dump_builder_start_line(builder, indent) &&
-               ast_dump_builder_append(builder, "<null block>") &&
+               calynda_text_append(builder, "<null block>") &&
                ast_dump_builder_finish_line(builder);
     }
 
     if (!(ast_dump_builder_start_line(builder, indent) &&
-          ast_dump_builder_append(builder, "Block") &&
+          calynda_text_append(builder, "Block") &&
           ast_dump_builder_finish_line(builder))) {
         return false;
     }

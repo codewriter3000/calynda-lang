@@ -33,7 +33,9 @@ bool mr_lower_assignment_expression(MirUnitBuildContext *context,
     }
 
     if (expression->as.assignment.operator == AST_ASSIGN_OP_ASSIGN) {
-        if (!mr_lower_expression(context, expression->as.assignment.value, value)) {
+        if (!mr_lower_expression(context, expression->as.assignment.value, value) ||
+            !mr_coerce_expression_value(context, expression->as.assignment.value, value,
+                                        expression->as.assignment.target->type)) {
             mr_lvalue_free(&lvalue);
             return false;
         }
@@ -43,6 +45,8 @@ bool mr_lower_assignment_expression(MirUnitBuildContext *context,
                                &lvalue,
                                expression->as.assignment.target->source_span,
                                &current_value) ||
+            !mr_keep_operand_value(context, expression->as.assignment.target, &current_value,
+                                   mr_expression_may_write(expression->as.assignment.value)) ||
             !mr_lower_expression(context, expression->as.assignment.value, &rhs_value)) {
             mr_lvalue_free(&lvalue);
             mr_value_free(&current_value);
@@ -60,10 +64,19 @@ bool mr_lower_assignment_expression(MirUnitBuildContext *context,
             return false;
         }
 
+        if (binary_operator == AST_BINARY_OP_ADD &&
+            mr_type_is_string(current_value.type) && mr_type_is_string(rhs_value.type)) {
+            if (!mr_emit_string_concat(context, expression->source_span,
+                                       current_value, rhs_value, expression->type, value)) {
+                mr_lvalue_free(&lvalue);
+                return false;
+            }
+        } else {
         memset(&instruction, 0, sizeof(instruction));
         instruction.kind = MIR_INSTR_BINARY;
         instruction.as.binary.dest_temp = context->unit->next_temp_index++;
         instruction.as.binary.operator = binary_operator;
+        instruction.as.binary.result_type = expression->type;
         instruction.as.binary.left = current_value;
         instruction.as.binary.right = rhs_value;
         if (!mr_append_instruction(mr_current_block(context), instruction)) {
@@ -79,6 +92,7 @@ bool mr_lower_assignment_expression(MirUnitBuildContext *context,
         value->kind = MIR_VALUE_TEMP;
         value->type = expression->type;
         value->as.temp_index = instruction.as.binary.dest_temp;
+        }
     }
 
     if (!mr_value_clone(context->build, value, &stored_value) ||
@@ -152,6 +166,7 @@ bool mr_lower_postfix_increment(MirUnitBuildContext *context,
         instruction.kind = MIR_INSTR_BINARY;
         instruction.as.binary.dest_temp = context->unit->next_temp_index++;
         instruction.as.binary.operator = AST_BINARY_OP_ADD;
+        instruction.as.binary.result_type = expression->type;
         instruction.as.binary.left = saved;
 
         /* literal 0 so that old_temp = current + 0 = current */
@@ -192,6 +207,7 @@ bool mr_lower_postfix_increment(MirUnitBuildContext *context,
         instruction.as.binary.operator = is_increment
             ? AST_BINARY_OP_ADD
             : AST_BINARY_OP_SUBTRACT;
+        instruction.as.binary.result_type = expression->type;
         instruction.as.binary.left = current_value;
 
         new_value_literal.kind = MIR_VALUE_LITERAL;
@@ -226,5 +242,72 @@ bool mr_lower_postfix_increment(MirUnitBuildContext *context,
     }
 
     mr_lvalue_free(&lvalue);
+    return true;
+}
+
+/*
+ * Prefix `++x` / `--x`: compute x +/- 1, store it back into x, and yield the
+ * new value. (It is an assignment, not a pure unary operator.)
+ */
+bool mr_lower_prefix_increment(MirUnitBuildContext *context,
+                               const HirExpression *expression,
+                               MirValue *value,
+                               bool is_increment) {
+    MirLValue lvalue;
+    MirValue current_value;
+    MirValue stored_value;
+    MirValue one_literal;
+    MirInstruction instruction;
+
+    memset(&lvalue, 0, sizeof(lvalue));
+    current_value = mr_invalid_value();
+
+    if (!mr_lower_assignment_target(context, expression->as.unary.operand, &lvalue)) {
+        return false;
+    }
+    if (!mr_load_lvalue_value(context, &lvalue, expression->source_span, &current_value)) {
+        mr_lvalue_free(&lvalue);
+        return false;
+    }
+
+    memset(&instruction, 0, sizeof(instruction));
+    instruction.kind = MIR_INSTR_BINARY;
+    instruction.as.binary.dest_temp = context->unit->next_temp_index++;
+    instruction.as.binary.operator = is_increment ? AST_BINARY_OP_ADD : AST_BINARY_OP_SUBTRACT;
+    instruction.as.binary.result_type = expression->type;
+    instruction.as.binary.left = current_value;
+
+    one_literal.kind = MIR_VALUE_LITERAL;
+    one_literal.type = expression->type;
+    one_literal.as.literal.kind = AST_LITERAL_INTEGER;
+    one_literal.as.literal.text = ast_copy_text("1");
+    one_literal.as.literal.bool_value = false;
+    if (!one_literal.as.literal.text) {
+        mr_value_free(&current_value);
+        mr_lvalue_free(&lvalue);
+        mr_set_error(context->build, expression->source_span, NULL,
+                     "Out of memory while lowering prefix increment.");
+        return false;
+    }
+    instruction.as.binary.right = one_literal;
+    if (!mr_current_block(context) ||
+        !mr_append_instruction(mr_current_block(context), instruction)) {
+        mr_instruction_free(&instruction);
+        mr_lvalue_free(&lvalue);
+        return false;
+    }
+
+    stored_value.kind = MIR_VALUE_TEMP;
+    stored_value.type = expression->type;
+    stored_value.as.temp_index = instruction.as.binary.dest_temp;
+    if (!mr_store_lvalue_value(context, &lvalue, stored_value, expression->source_span)) {
+        mr_lvalue_free(&lvalue);
+        return false;
+    }
+    mr_lvalue_free(&lvalue);
+
+    value->kind = MIR_VALUE_TEMP;
+    value->type = expression->type;
+    value->as.temp_index = instruction.as.binary.dest_temp;
     return true;
 }

@@ -1,0 +1,7 @@
+// expect-stdout: w
+import io.stdlib.*;
+
+start -> {
+    print("w");
+    return 0;
+};

@@ -1,0 +1,8 @@
+// expect-error: Expected ';' after manual block
+start -> {
+    manual {
+        int64 p = malloc(16);
+        free(p);
+    }
+    return 0;
+};

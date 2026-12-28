@@ -1,0 +1,9 @@
+// expect-stdout: 0 5 1
+import io.stdlib;
+union Option<T> { Some(T), None };
+start -> {
+    Option<int32> o = Option.Some(5);
+    Option<int32> n = Option.None;
+    stdlib.print(`${o.tag} ${o.payload} ${n.tag}`);
+    return 0;
+};

@@ -1,27 +1,38 @@
 import {
   BUILTIN_CALL_DOCS,
   BUILTIN_TYPES,
+  CANONICAL_TYPES,
   DECLARATION_DOCS,
   KEYWORD_DOCS,
   KEYWORDS,
+  MEMORY_OPERATIONS,
   NUMERIC_LITERAL_NOTES,
   PARAMETER_FORMS,
-  PRIMITIVE_TYPES,
+  TYPE_ALIASES,
 } from '../knowledge/keywords';
+import { SURFACE } from '../knowledge/generated/surface';
 
 export function getKeywordsResource(): string {
   const lines: string[] = [
-    '# Calynda Keywords and Reserved Words\n',
+    `# Calynda Keywords and Reserved Words (${SURFACE.version})\n`,
     '## Keywords',
     KEYWORDS.join(', '),
     '',
     '## Primitive Types',
-    PRIMITIVE_TYPES.join(', '),
+    CANONICAL_TYPES.join(', '),
     '',
-    '## Semantically Resolved Built-in Types',
+    '## Type Aliases',
+    Object.entries(TYPE_ALIASES).map(([alias, type]) => `${alias} = ${type}`).join(', '),
+    '',
+    '## Memory Operations',
+    'Reserved only where they are called, and allowed only inside `manual { ... }`:',
+    MEMORY_OPERATIONS.join(', '),
+    '',
+    '## Predeclared Type Names',
+    'Ordinary identifiers that the compiler declares for you:',
     BUILTIN_TYPES.join(', '),
     '',
-    '## Keyword Notes',
+    '## What Each Word Means',
   ];
 
   for (const [keyword, description] of Object.entries(KEYWORD_DOCS)) {
@@ -29,18 +40,18 @@ export function getKeywordsResource(): string {
   }
 
   lines.push('', '## Built-in Calls');
-  for (const [name, description] of Object.entries(BUILTIN_CALL_DOCS)) {
-    lines.push(`- \`${name}\`: ${description}`);
+  for (const description of Object.values(BUILTIN_CALL_DOCS)) {
+    lines.push(`- ${description}`);
   }
 
   lines.push('', '## Parameter Forms');
   for (const form of PARAMETER_FORMS) {
-    lines.push(`- \`${form.syntax}\` — ${form.description}`);
+    lines.push(`- \`${form.syntax}\`: ${form.description}`);
   }
 
   lines.push('', '## Declaration Syntax');
   for (const decl of DECLARATION_DOCS) {
-    lines.push(`- **${decl.name}**: \`${decl.syntax}\` — ${decl.description}`);
+    lines.push(`- **${decl.name}**: \`${decl.syntax}\`: ${decl.description}`);
   }
 
   lines.push('', '## Numeric Literals');

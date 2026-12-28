@@ -165,6 +165,11 @@ bool collect_expression_captures(MirBuildContext *context,
         return true;
     case HIR_EXPR_DISCARD:
         return true;
+    case HIR_EXPR_NONLOCAL_RETURN:
+        return collect_expression_captures(context,
+                                           expression->as.nonlocal_return_value,
+                                           bound,
+                                           captures);
     case HIR_EXPR_POST_INCREMENT:
         return collect_expression_captures(context,
                                            expression->as.post_increment.operand,

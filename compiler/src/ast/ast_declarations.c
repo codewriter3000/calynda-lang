@@ -46,7 +46,7 @@ bool ast_program_add_import(AstProgram *program, AstImportDecl *import_decl) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&program->imports, &program->import_capacity,
+    if (!calynda_reserve_items((void **)&program->imports, &program->import_capacity,
                            program->import_count + 1, sizeof(*program->imports))) {
         return false;
     }
@@ -61,7 +61,7 @@ bool ast_program_add_top_level_decl(AstProgram *program, AstTopLevelDecl *decl) 
         return false;
     }
 
-    if (!ast_reserve_items((void **)&program->top_level_decls,
+    if (!calynda_reserve_items((void **)&program->top_level_decls,
                            &program->top_level_capacity,
                            program->top_level_count + 1,
                            sizeof(*program->top_level_decls))) {
@@ -94,6 +94,11 @@ void ast_import_decl_free(AstImportDecl *decl) {
     }
     free(decl->selected_names);
 
+    for (i = 0; i < decl->package_export_count; i++) {
+        free(decl->package_exports[i]);
+    }
+    free(decl->package_exports);
+
     memset(decl, 0, sizeof(*decl));
 }
 
@@ -109,7 +114,7 @@ bool ast_import_decl_add_selected(AstImportDecl *decl, const char *name) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->selected_names, &decl->selected_capacity,
+    if (!calynda_reserve_items((void **)&decl->selected_names, &decl->selected_capacity,
                            decl->selected_count + 1, sizeof(*decl->selected_names))) {
         free(copy);
         return false;
@@ -158,7 +163,7 @@ bool ast_union_decl_add_generic_param(AstUnionDecl *decl, const char *param) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->generic_params, &decl->generic_param_capacity,
+    if (!calynda_reserve_items((void **)&decl->generic_params, &decl->generic_param_capacity,
                            decl->generic_param_count + 1, sizeof(*decl->generic_params))) {
         free(copy);
         return false;
@@ -173,7 +178,7 @@ bool ast_union_decl_add_variant(AstUnionDecl *decl, AstUnionVariant *variant) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->variants, &decl->variant_capacity,
+    if (!calynda_reserve_items((void **)&decl->variants, &decl->variant_capacity,
                            decl->variant_count + 1, sizeof(*decl->variants))) {
         return false;
     }

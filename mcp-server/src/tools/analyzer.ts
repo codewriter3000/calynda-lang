@@ -1,57 +1,46 @@
-import { Lexer } from '../parser/lexer';
-import { parse } from '../parser/parser';
-import { analyze } from '../analyzer/semantic';
-import { typeToString } from '../analyzer/types';
-import { buildDiagnosticReport, DiagnosticReport } from '../analyzer/diagnostics';
+import { checkSource, CompilerSymbol } from '../compiler';
+import { DiagnosticReport, fromCompilerDiagnostic } from '../analyzer/diagnostics';
 
 export interface AnalyzeInput {
   code: string;
+  target?: string;
 }
 
 export interface AnalyzeResult {
-  ast?: object;
-  symbols?: Record<string, string>;
+  /** Top-level declarations by name, with the type the compiler gave each. */
+  symbols: Record<string, string>;
+  /** The same declarations with kind, position and flags. */
+  declarations: CompilerSymbol[];
   diagnostics: string[];
   diagnosticDetails: DiagnosticReport[];
   parseErrors: string[];
   parseErrorDetails: DiagnosticReport[];
 }
 
+function describe(symbol: CompilerSymbol): string {
+  if (symbol.returns !== undefined) {
+    return `(${(symbol.parameters ?? []).join(', ')}) -> ${symbol.returns}`;
+  }
+  return symbol.type ?? symbol.kind;
+}
+
 export function analyzeCode(input: AnalyzeInput): AnalyzeResult {
-  const lexer = new Lexer(input.code);
-  const tokens = lexer.tokenize();
-  const parseResult = parse(tokens);
-  const parseErrorDetails = parseResult.errors.map(e => buildDiagnosticReport({
-    severity: 'error',
-    message: e.message,
-    line: e.line,
-    column: e.column,
-  }));
-  const parseErrors = parseErrorDetails.map(d => d.formatted);
-
-  if (!parseResult.ast) {
-    return {
-      diagnostics: [],
-      diagnosticDetails: [],
-      parseErrors,
-      parseErrorDetails,
-    };
-  }
-
-  const analysis = analyze(parseResult.ast);
+  const checked = checkSource(input.code, { target: input.target, advisories: true });
+  const reports = checked.diagnostics.map(fromCompilerDiagnostic);
+  const parseErrorDetails = reports.filter(r => r.stage === 'parse');
+  const diagnosticDetails = reports.filter(r => r.stage !== 'parse');
   const symbols: Record<string, string> = {};
-  for (const [name, type] of analysis.symbols) {
-    symbols[name] = typeToString(type);
-  }
 
-  const diagnosticDetails = analysis.diagnostics.map(buildDiagnosticReport);
+  for (const symbol of checked.symbols) {
+    symbols[symbol.name] = describe(symbol);
+  }
 
   return {
-    ast: parseResult.ast as unknown as object,
     symbols,
+    declarations: checked.symbols,
     diagnostics: diagnosticDetails.map(d => d.formatted),
     diagnosticDetails,
-    parseErrors,
+    parseErrors: parseErrorDetails.map(d => d.formatted),
     parseErrorDetails,
   };
 }

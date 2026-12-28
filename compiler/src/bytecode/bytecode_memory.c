@@ -4,29 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool bc_reserve_items(void **items, size_t *capacity, size_t needed, size_t item_size) {
-    void *resized;
-    size_t new_capacity;
-
-    if (*capacity >= needed) {
-        return true;
-    }
-
-    new_capacity = (*capacity == 0) ? 8 : *capacity;
-    while (new_capacity < needed) {
-        new_capacity *= 2;
-    }
-
-    resized = realloc(*items, new_capacity * item_size);
-    if (!resized) {
-        return false;
-    }
-
-    *items = resized;
-    *capacity = new_capacity;
-    return true;
-}
-
 void bc_constant_free(BytecodeConstant *constant) {
     size_t i;
 

@@ -127,7 +127,7 @@ bool ae_emit_program_entry_glue(AsmEmitContext *context, FILE *out) {
         if (!ae_is_unit_reachable(context, unit_index)) {
             continue;
         }
-        if (unit->kind != LIR_UNIT_LAMBDA) {
+        if (!ae_unit_needs_closure_wrapper(context, unit)) {
             continue;
         }
 
@@ -142,7 +142,8 @@ bool ae_emit_program_entry_glue(AsmEmitContext *context, FILE *out) {
         stack_pad = (extra_argument_count % 2 == 0) ? 8 : 0;
         register_argument_count = unit->parameter_count < 6 ? unit->parameter_count : 6;
 
-        if (!ae_emit_line(out,
+        if (!ae_emit_closure_signature(out, unit) ||
+            !ae_emit_line(out,
                        ".globl %s\n"
                        "%s:\n"
                        "    push rbp\n"

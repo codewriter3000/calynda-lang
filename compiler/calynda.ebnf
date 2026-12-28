@@ -1,6 +1,9 @@
 (* ===================================================================== *)
 (* Calynda — EBNF Grammar Specification                                  *)
-(* Canonical grammar for the Calynda language.                            *)
+(* Canonical grammar for the Calynda language. This is the only copy:     *)
+(* the MCP server's grammar resource is generated from this file, and     *)
+(* the reserved-word list in section 10 is checked against the compiler   *)
+(* (`calynda surface`) by `make test`.                                    *)
 (* ===================================================================== *)
 
 
@@ -69,12 +72,17 @@ BootDecl
 (*   public int8 add = (int32 a, int32 b) -> a + b;                *)
 (*   private final float64 PI = 3.14159;                            *)
 (*   var y = 42;                                                    *)
+(*   int32 counter;                                                 *)
+(*   thread_local int32 depth = 0;                                  *)
+(* The initializer may be omitted when the type is written out and  *)
+(* the binding is not final; the binding then starts at 0, false,   *)
+(* or null. "thread_local" is valid only on top-level bindings.     *)
 (* Semantic note: explicitly typed top-level bindings whose         *)
 (* initializer is a lambda are recursive within that lambda body.   *)
 (* This also applies to whole-function manual shorthand; inferred,  *)
 (* local, and non-lambda bindings do not gain this rule.            *)
 BindingDecl
-    = { Modifier } ( Type | "var" ) Identifier "=" Expression ";"
+    = { Modifier } ( Type | "var" ) Identifier [ "=" Expression ] ";"
     ;
 
 TypeAliasDecl
@@ -101,6 +109,7 @@ Modifier
     | "final"
     | "static"
     | "internal"
+    | "thread_local"
     ;
 
 (* Tagged union declaration with optional generic parameters.       *)
@@ -129,7 +138,7 @@ UnionVariant
 
 (* Memory layout declaration — defines a named struct-like type for *)
 (* use with ptr<T>, offset, deref, and store operations.            *)
-(* Field types must be primitive in 0.5.0.                          *)
+(* Field types must be primitive.                                   *)
 (* Examples:                                                        *)
 (*   layout Point { int32 x; int32 y; };                            *)
 (*   layout Header { int64 size; int64 flags; };                    *)
@@ -148,18 +157,56 @@ LayoutField
 
 (* Note: GenericArgs are syntactically optional on any PrimitiveType *)
 (* but semantic analysis rejects meaningless combinations such as   *)
-(* int32<T>. In practice, generics apply to user-defined named      *)
-(* types (resolved via Identifier) and the built-in arr<T> form.    *)
+(* int32<T>. In practice, generics apply to named types.            *)
+(*                                                                  *)
+(* These names are ordinary identifiers that the compiler           *)
+(* predeclares; they are not reserved words:                        *)
+(*   Thread, Mutex, Future<T>, Atomic<T>   built-in handle types    *)
+(*   num                                   any integer type, in a   *)
+(*                                         parameter or return type *)
 Type
     = PrimitiveType [ GenericArgs ] { ArrayDimension }
-    | "Thread" { ArrayDimension }                               (* semantically-resolved built-in handle *)
-    | "Mutex" { ArrayDimension }                                (* semantically-resolved built-in handle *)
-    | Identifier [ GenericArgs ] { ArrayDimension }            (* named / user-defined type *)
-    | "arr" GenericArgs                                        (* heterogeneous array *)
+    | Identifier [ GenericArgs ] { ArrayDimension }            (* named type: union, layout, alias, built-in *)
+    | "arr" GenericArgs                                        (* arr<?>: elements of different types *)
     | "ptr" GenericArgs                                        (* typed pointer — manual only *)
-    | "mmio" GenericArgs                                       (* volatile MMIO wrapper over typed pointers *)
-    | "ptr" "<" Type "," "checked" ">"                      (* bounds-checked typed pointer *)
+    | "ptr" "<" Type "," "checked" ">"                         (* bounds-checked typed pointer *)
+    | "mmio" GenericArgs                                       (* volatile device register *)
     | "void"
+    | FunctionType
+    | "(" FunctionType ")" ArrayDimension { ArrayDimension }   (* array of functions *)
+    ;
+
+(* The type of a function: its parameter types, then what it        *)
+(* returns. It is written like a lambda without the parameter       *)
+(* names, and "->" groups to the right, so                          *)
+(*   (int32) -> (int32) -> int32                                    *)
+(* takes an int32 and returns an (int32) -> int32.                  *)
+(* Examples:                                                        *)
+(*   (int32, int32) -> int32 pick = add;                            *)
+(*   int32 apply = ((int32) -> int32 f, int32 x) -> f(x);           *)
+(*   type Handler = (string) -> void;                               *)
+(*   ((int32) -> int32)[] table = [inc, dec];                       *)
+(* Two function types are the same type when their parameter types  *)
+(* and return types are the same.                                   *)
+(* Semantic note: a binding whose initializer is a lambda is        *)
+(* declared with the type the lambda returns, so                    *)
+(*   int32 inc = (int32 x) -> x + 1;                                *)
+(* declares inc as an (int32) -> int32. A variable given an existing *)
+(* function may be declared the same way, or with the function type *)
+(* or var; all three make held an (int32) -> int32:                 *)
+(*   int32 held = inc;                                              *)
+(*   (int32) -> int32 held = inc;                                   *)
+(*   var held = inc;                                                *)
+(* Default arguments are filled in only when a function is called   *)
+(* by the name it was declared with; a call through a variable      *)
+(* gives every argument. A top-level function cannot be assigned.   *)
+FunctionType
+    = "(" [ FunctionTypeParameter { "," FunctionTypeParameter } ] ")" "->" Type
+    ;
+
+FunctionTypeParameter
+    = Type [ "..." ]                                           (* "..." on the last one only *)
+    | "var"                                                    (* untyped parameter *)
     ;
 
 PrimitiveType
@@ -169,9 +216,10 @@ PrimitiveType
     | "bool"
     | "char"
     | "string"
-    (* Java-style aliases *)
-    | "byte" | "sbyte" | "short" | "int" | "long" | "ulong"
-    | "uint" | "float" | "double"
+    (* Alias spellings: the same types as int8, int16, int32,  *)
+    (* int64, uint8, uint32, uint64, float32 and float64.      *)
+    | "sbyte" | "short" | "int" | "long" | "byte" | "uint"
+    | "ulong" | "float" | "double"
     ;
 
 (* Unsized [] or sized [IntegerLiteral] array dimensions.           *)
@@ -209,6 +257,7 @@ Statement
     | ReturnStatement
     | ExitStatement
     | ThrowStatement
+    | SwapStatement
     | ExpressionStatement
     ;
 
@@ -222,8 +271,8 @@ ManualStatement
     = "manual" [ "checked" ] Block ";"
     ;
 
-(* Statement-level raw assembly. In 0.5.0 it lowers to a hidden zero-arg *)
-(* asm unit plus a call, reusing the existing asm binding pipeline.       *)
+(* Statement-level raw assembly. It lowers to a hidden zero-argument *)
+(* asm function plus a call to it.                                  *)
 InlineAsmStatement
     = "asm" AsmBody ";"
     ;
@@ -232,7 +281,7 @@ InlineAsmStatement
 (* but without visibility modifiers.  "final" and "internal" are   *)
 (* allowed; "internal" restricts the local to nested-lambda use.   *)
 LocalBindingStatement
-    = [ "internal" ] [ "final" ] ( Type | "var" ) Identifier "=" Expression ";"
+    = [ "internal" ] [ "final" ] ( Type | "var" ) Identifier [ "=" Expression ] ";"
     ;
 
 ReturnStatement
@@ -246,6 +295,12 @@ ExitStatement
 
 ThrowStatement
     = "throw" Expression ";"
+    ;
+
+(* Exchanges the values of two assignable expressions.              *)
+(* Example: a >< b;                                                 *)
+SwapStatement
+    = Expression "><" Expression ";"
     ;
 
 ExpressionStatement
@@ -285,13 +340,21 @@ Expression
 (* Single-expression:  (int32 a, int32 b) -> a + b                 *)
 (* Block:              (int32 a) -> { return a + 1; }              *)
 (* Zero-arg:           () -> 42                                     *)
+(* One untyped param:  x -> x                                       *)
+(* Whole-body manual:  manual (int64 n) -> { ... }                  *)
+(*   is (int64 n) -> { manual { ... }; }                            *)
 
 LambdaExpression
     = "(" [ ParameterList ] ")" "->" LambdaBody
+    | Identifier "->" LambdaBody
+    | "manual" "(" [ ParameterList ] ")" "->" Block
     ;
 
+(* The body may itself be a lambda: (int32 n) -> (int32 x) -> x + n *)
+(* is a function that returns a function.                           *)
 LambdaBody
     = Block
+    | LambdaExpression
     | AssignmentExpression
     ;
 
@@ -299,19 +362,24 @@ ParameterList
     = Parameter { "," Parameter }
     ;
 
-(* "var" parameters are untyped — the type is opaque ("any") and *)
-(* values are accessed dynamically via runtime type queries        *)
-(* (typeof, isint, isstring, etc.). Untyped parameters cannot be   *)
-(* varargs.                                                        *)
+(* An untyped parameter holds a value of any type; the value knows *)
+(* its type at run time (typeof, isint, isstring, ...) and must be  *)
+(* cast before arithmetic. A bare name is the same as "var" name.   *)
+(* Untyped parameters cannot be varargs.                            *)
+(* A "|var" parameter receives a function; calling it returns from  *)
+(* the function that declared the parameter (a non-local return).   *)
 Parameter
     = Type [ "..." ] Identifier [ "=" Expression ]             (* varargs — must be last *)
     | "var" Identifier [ "=" Expression ]                      (* untyped parameter *)
+    | Identifier [ "=" Expression ]                            (* untyped parameter, short form *)
+    | "|" "var" Identifier                                     (* early-return parameter *)
     ;
 
 (* --- Assignment (right-associative) ----------------------------- *)
 
+(* The value assigned may be a lambda: handler = (int32 x) -> x + 1 *)
 AssignmentExpression
-    = TernaryExpression [ AssignmentOperator AssignmentExpression ]
+    = TernaryExpression [ AssignmentOperator ( LambdaExpression | AssignmentExpression ) ]
     ;
 
 AssignmentOperator
@@ -322,7 +390,7 @@ AssignmentOperator
 (* --- Ternary (right-associative) -------------------------------- *)
 
 TernaryExpression
-    = LogicalOrExpression [ "?" Expression ":" TernaryExpression ]
+    = LogicalOrExpression [ "?" Expression ":" ( LambdaExpression | TernaryExpression ) ]
     ;
 
 (* --- Logical OR ------------------------------------------------- *)
@@ -421,13 +489,28 @@ PostfixExpression
 PostfixOp
     = "(" [ ArgumentList ] ")"       (* function call      *)
     | "[" Expression "]"              (* array index        *)
-    | "." Identifier                  (* member access      *)
+    | "." MemberName                  (* member access      *)
     | "++"                            (* postfix increment  *)
     | "--"                            (* postfix decrement  *)
     ;
 
+(* After "." any word is a member name, including reserved words,   *)
+(* so that members such as value.store(1) can be written.           *)
+MemberName
+    = Identifier
+    | (* any reserved word *)
+    ;
+
 ArgumentList
-    = Expression { "," Expression }
+    = Argument { "," Argument }
+    ;
+
+(* "return value" as an argument supplies an early-return parameter *)
+(* ("|var"): when the callee calls that parameter, the function the *)
+(* call is written in returns value.                                *)
+Argument
+    = Expression
+    | "return" [ Expression ]
     ;
 
 
@@ -438,7 +521,7 @@ ArgumentList
 PrimaryExpression
     = Literal
     | Identifier
-    | DiscardExpression | SpawnExpr    (* _ discard / wildcard; spawn prefix *)
+    | DiscardExpression                (* _ discard                 *)
     | "(" Expression ")"              (* parenthesized expression  *)
     | CastExpression                   (* type conversion           *)
     | ArrayLiteral                     (* array literal [1, 2, 3]   *)
@@ -450,8 +533,11 @@ PrimaryExpression
 (* malloc(size), free(addr), deref(ptr), addr(val), stackalloc(size) *)
 (* take 1 argument. cleanup(value, fn), calloc(count, size),        *)
 (* realloc(addr, size), offset(ptr, n), store(ptr, val) take 2.     *)
-(* malloc/calloc/realloc/deref/addr/offset/stackalloc return int64. *)
 (* cleanup returns its first argument. free and store return void.  *)
+(* cleanup's second argument is a function taking the value, or the *)
+(* word free on its own: cleanup(pointer, free).                    *)
+(* These ten names are special only when followed by "(": `offset`  *)
+(* on its own, or after ".", is an ordinary identifier.             *)
 MemoryOpExpression
     = "malloc"  "(" Expression ")"
     | "calloc"  "(" Expression "," Expression ")"
@@ -461,7 +547,7 @@ MemoryOpExpression
     | "addr"    "(" Expression ")"
     | "offset"  "(" Expression "," Expression ")"
     | "store"   "(" Expression "," Expression ")"
-    | "cleanup" "(" Expression "," Expression ")"
+    | "cleanup" "(" Expression "," ( Expression | "free" ) ")"
     | "stackalloc" "(" Expression ")"
     ;
 
@@ -668,18 +754,25 @@ HexDigit
 (* 10. RESERVED WORDS                                               *)
 (* ================================================================ *)
 (*                                                                  *)
-(* The following identifiers are reserved and cannot be used as     *)
-(* variable or function names:                                      *)
+(* The following words cannot be used as variable or function       *)
+(* names. `make test` checks this list against the compiler.        *)
 (*                                                                  *)
-(*   package  import  export  public  private  final  var  start    *)
-(*   boot   return   exit    throw   null    true     false  void   *)
-(*   static   internal  as  type  union  manual  arr  ptr  layout   *)
-(*   spawn  asm  checked                                            *)
-(*   malloc  calloc  realloc  free  deref  addr  offset  store     *)
-(*   cleanup  stackalloc                                            *)
+(* RESERVED-WORDS-BEGIN                                             *)
+(*   package  import  export  as  start  boot  union  type  layout  *)
+(*   asm  public  private  internal  static  final  thread_local    *)
+(*   checked  return  exit  throw  manual  spawn  true  false  null *)
+(*   var  void  arr  ptr  mmio                                      *)
 (*                                                                  *)
 (*   int8  int16  int32  int64  uint8  uint16  uint32  uint64       *)
 (*   float32  float64  bool  char  string                           *)
-(*   byte  sbyte  short  int  long  ulong  uint  float  double      *)
+(*   sbyte  short  int  long  byte  uint  ulong  float  double      *)
+(* RESERVED-WORDS-END                                               *)
+(*                                                                  *)
+(* Reserved only where they are called, as in malloc(16):           *)
+(*                                                                  *)
+(* CALL-RESERVED-BEGIN                                              *)
+(*   malloc  calloc  realloc  free  deref  addr  offset  store      *)
+(*   cleanup  stackalloc                                            *)
+(* CALL-RESERVED-END                                                *)
 (*                                                                  *)
 (* ================================================================ *)

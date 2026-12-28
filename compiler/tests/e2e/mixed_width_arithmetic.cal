@@ -1,0 +1,9 @@
+// expect-stdout: 6 lt
+import io.stdlib;
+start -> {
+    int32 a = 1;
+    int64 b = 2;
+    uint8 c = 3;
+    stdlib.print(`${a + b + c} ${a < b ? "lt" : "ge"}`);
+    return 0;
+};

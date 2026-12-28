@@ -2,24 +2,24 @@
 
 ## Overview
 
-The CAR module implements the Calynda ARchive format for packaging source code. CAR files bundle multiple source files into a single binary archive for distribution and compilation.
+The CAR module implements the Calynda ARchive format for packaging source code. A CAR file bundles the `.cal` source files of a directory tree into a single binary archive. The archive holds source text, not compiled code.
 
 ## Purpose
 
-- Package multiple source files into a single archive
-- Enable library distribution without exposing original directory structure
-- Support efficient module loading
-- Facilitate source-level caching
-- Enable source embedding in executables (future)
+- Package the source files of a multi-file program into one file that `calynda build`, `run`, `asm` and `check` accept in place of a `.cal` file
+- Distribute a library as one file that other programs import with `--archive`
+- List the symbols a package in an archive exports, so the compiler can resolve imports against it
 
 ## Key Components
 
 ### Files
 
 - **car.c/h**: CAR archive API and data structures
-- **car_read.c**: Reading and parsing CAR archives
+- **car_read.c**: Reading and parsing CAR archives, and collecting a package's exported symbols
 - **car_write.c**: Writing and serializing CAR archives
 - **car_dir.c**: Directory tree scanning for archive creation
+
+The command-line side (`calynda pack`, and compiling a `.car`) is in `../cli/car/`.
 
 ## Binary Format
 
@@ -40,13 +40,13 @@ For each file:
 43 41 52 01              # Magic: "CAR", version 1
 02 00 00 00              # File count: 2
 
-0B 00 00 00              # Path length: 11
+0C 00 00 00              # Path length: 12
 73 72 63 2F 6D 61 69 6E  # Path: "src/main.cal"
 2E 63 61 6C
 12 00 00 00              # Content length: 18
 ...                      # Content (18 bytes)
 
-0F 00 00 00              # Path length: 15
+0D 00 00 00              # Path length: 13
 73 72 63 2F 75 74 69 6C  # Path: "src/utils.cal"
 73 2E 63 61 6C
 2A 00 00 00              # Content length: 42
@@ -60,6 +60,7 @@ For each file:
 typedef struct {
     CarFile *files;
     size_t   file_count;
+    size_t   file_capacity;
     char     error_message[256];
     bool     has_error;
 } CarArchive;
@@ -129,59 +130,66 @@ car_archive_free(&archive);
 
 ## Directory Scanning
 
-The `car_dir.c` module recursively scans directories:
-- Finds all `.cal` files
-- Preserves directory structure as relative paths
-- Skips hidden files and directories
-- Follows symlinks (with cycle detection)
+The `car_dir.c` module recursively scans a directory:
+- It adds every regular file whose name ends in `.cal`, including files in hidden directories.
+- It stores each file under its path relative to the scanned directory, with forward slashes.
+- It follows symbolic links and does not detect cycles.
 
 ## Use Cases
 
-### Library Distribution
-Package a library as a CAR file:
+### Multi-File Programs
+Pack a directory and compile the archive. The files in the archive are compiled together as one program, so a top-level binding in one file is visible in the others without an import:
 ```bash
-calynda car create ./stdlib -o stdlib.car
+calynda pack ./project -o project.car
+calynda run project.car
 ```
 
-Distribute `stdlib.car` instead of source directory.
+`-o` is optional; without it the archive is written to `project.car` in the current directory.
 
-### Module Loading
-The compiler can load modules from CAR archives:
-```calynda
-import com.example.utils from "libs/utils.car";
+A file in the archive may still import another file of the same archive, provided the import names that file's path inside the archive: `import app.util.math;` matches `app/util/math.cal`. Such imports are removed when the files are merged. An import of a package whose path is not in the archive is treated like any other import.
+
+### Library Distribution
+Package a library as a CAR file and pass it to the compiler as a dependency:
+```bash
+calynda pack ./lib -o utils.car
+calynda build --archive utils.car main.cal -o main
 ```
 
-### Build Artifacts
-CAR files can be intermediate build artifacts:
-- Faster than recompiling sources
-- Preserves source for debugging
-- Smaller than object files for large projects
+`--archive` may be repeated, and `--archive-path dir` adds every `.car` file in a directory.
+
+### Importing from a Dependency Archive
+A library file declares its package and exports its bindings:
+```cal
+package com.example.utils;
+
+export int32 twice = (int32 x) -> x * 2;
+```
+
+The program imports the exported names selectively or with a wildcard:
+```cal
+import io.stdlib;
+import com.example.utils.{twice};
+
+start(string[] args) -> {
+    stdlib.print(`${twice(21)}`);
+    return 0;
+};
+```
+
+An import that names neither `io.stdlib`, nor a package from an `--archive` dependency, nor a file of the archive being compiled, is an error.
 
 ## Error Handling
 
-CAR operations report errors:
-- Invalid file format
-- Corrupted data
+CAR operations record an error message in the archive (`car_archive_get_error`) for:
+- An invalid magic or unsupported version
+- A truncated archive
 - I/O errors
-- Path traversal attempts
 - Memory allocation failures
-
-## Future Enhancements
-
-- **Compression**: gzip or zstd compression
-- **Checksums**: Verify archive integrity
-- **Metadata**: Author, version, dependencies
-- **Incremental Updates**: Append or modify files efficiently
-- **Encryption**: Protect proprietary source code
-- **Signatures**: Verify archive authenticity
 
 ## Design Notes
 
-- CAR format is simple and efficient
-- All strings are UTF-8 encoded
-- Paths use forward slashes (Unix-style)
-- Format version allows future extensions
-- Archives can be read without unpacking to disk
-## Changes in 1.0.0-alpha.6
-
-- `car_read.c` and surrounding modules were updated to keep multi-archive resolution consistent with the new standard-library packages and to surface clearer parse-span diagnostics when an embedded `.cal` source fails to parse.
+- The format has no compression, checksums or metadata.
+- All strings are UTF-8 encoded.
+- Paths use forward slashes.
+- The fourth magic byte is the format version (currently 1).
+- Archives can be read from memory (`car_archive_read_from_memory`) without unpacking to disk.

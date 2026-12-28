@@ -150,7 +150,7 @@ void test_type_checker_rejects_non_primitive_layout_field(void) {
                                            diagnostic,
                                            sizeof(diagnostic)),
                  "format non-primitive layout field diagnostic");
-    ASSERT_CONTAINS("must use a scalar primitive type in 0.4.0",
+    ASSERT_CONTAINS("must use a scalar primitive type",
                     diagnostic,
                     "layout restriction diagnostic is explicit");
 

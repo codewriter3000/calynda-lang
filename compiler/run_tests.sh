@@ -1,44 +1,49 @@
 #!/bin/bash
 # run_tests.sh — Build and run all Calynda tests
-set -e
+#
+# Cross runtimes are built first so the end-to-end suite can run aarch64 and
+# riscv64 programs under qemu-user when the toolchains are installed.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-cd "$SCRIPT_DIR"
+cd "$SCRIPT_DIR" || exit 2
 
-echo "=== Building tests ==="
-make clean
-make test
+JOBS=$(nproc 2>/dev/null || echo 2)
+EXIT=0
 
-EXIT=$?
+echo "=== Cleaning ==="
+make clean || exit 2
 
 echo ""
 echo "=== Cross-compilation toolchain status ==="
-if command -v aarch64-linux-gnu-gcc > /dev/null 2>&1; then
-    echo "  aarch64-linux-gnu-gcc: found ($(aarch64-linux-gnu-gcc -dumpversion))"
-    make runtime-aarch64 2>/dev/null && echo "  runtime-aarch64: built" || echo "  runtime-aarch64: build failed"
-else
-    echo "  aarch64-linux-gnu-gcc: not found (aarch64 cross tests skipped)"
-fi
+for arch in aarch64 riscv64; do
+    if command -v "$arch-linux-gnu-gcc" > /dev/null 2>&1; then
+        echo "  $arch-linux-gnu-gcc: found ($("$arch-linux-gnu-gcc" -dumpversion))"
+        if make -j"$JOBS" "runtime-$arch" > /dev/null; then
+            echo "  runtime-$arch: built"
+        else
+            echo "  runtime-$arch: build FAILED"
+            EXIT=1
+        fi
+    else
+        echo "  $arch-linux-gnu-gcc: not found ($arch cross tests skipped)"
+    fi
+    if command -v "qemu-$arch" > /dev/null 2>&1; then
+        echo "  qemu-$arch: found ($("qemu-$arch" --version 2>&1 | head -1))"
+    else
+        echo "  qemu-$arch: not found ($arch execution tests skipped)"
+    fi
+done
 
-if command -v riscv64-linux-gnu-gcc > /dev/null 2>&1; then
-    echo "  riscv64-linux-gnu-gcc: found ($(riscv64-linux-gnu-gcc -dumpversion))"
-    make runtime-riscv64 2>/dev/null && echo "  runtime-riscv64: built" || echo "  runtime-riscv64: build failed"
-else
-    echo "  riscv64-linux-gnu-gcc: not found (riscv64 cross tests skipped)"
-fi
+echo ""
+echo "=== Building and running tests ==="
+make -j"$JOBS" calynda build_native || EXIT=1
+make test || EXIT=1
 
-if command -v qemu-riscv64 > /dev/null 2>&1; then
-    echo "  qemu-riscv64: found ($(qemu-riscv64 --version 2>&1 | head -1))"
-else
-    echo "  qemu-riscv64: not found (riscv64 QEMU execution tests skipped)"
-fi
-
-if [ $EXIT -eq 0 ]; then
-    echo ""
+echo ""
+if [ "$EXIT" -eq 0 ]; then
     echo "All tests passed."
 else
-    echo ""
-    echo "Some tests failed (exit code $EXIT)."
+    echo "Some tests failed."
 fi
 
-exit $EXIT
+exit "$EXIT"

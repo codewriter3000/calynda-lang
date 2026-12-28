@@ -159,12 +159,23 @@ bool mr_lower_array_literal(MirUnitBuildContext *context,
         for (i = 0; i < expression->as.array_literal.element_count; i++) {
             if (!mr_lower_expression(context,
                                   expression->as.array_literal.elements[i],
-                                  &instruction.as.hetero_array_new.elements[i])) {
+                                  &instruction.as.hetero_array_new.elements[i]) ||
+                !mr_keep_operand_value(
+                    context,
+                    expression->as.array_literal.elements[i],
+                    &instruction.as.hetero_array_new.elements[i],
+                    mr_expressions_may_write(
+                        (HirExpression *const *)expression->as.array_literal.elements + i + 1,
+                        expression->as.array_literal.element_count - i - 1))) {
                 mr_instruction_free(&instruction);
                 return false;
             }
+            /* A function's static type is its return type; what the array
+             * holds is the function itself. */
             ((CalyndaRtTypeTag *)instruction.as.hetero_array_new.type_desc.variant_payload_tags)[i] =
-                mr_checked_type_to_runtime_tag(expression->as.array_literal.elements[i]->type);
+                expression->as.array_literal.elements[i]->is_callable
+                    ? CALYNDA_RT_TYPE_CLOSURE
+                    : mr_checked_type_to_runtime_tag(expression->as.array_literal.elements[i]->type);
         }
     } else {
         instruction.kind = MIR_INSTR_ARRAY_LITERAL;
@@ -182,10 +193,24 @@ bool mr_lower_array_literal(MirUnitBuildContext *context,
             }
         }
         instruction.as.array_literal.element_count = expression->as.array_literal.element_count;
+        instruction.as.array_literal.element_type = expression->type;
+        if (instruction.as.array_literal.element_type.kind == CHECKED_TYPE_VALUE &&
+            instruction.as.array_literal.element_type.array_depth > 0) {
+            instruction.as.array_literal.element_type.array_depth--;
+        } else {
+            instruction.as.array_literal.element_type.kind = CHECKED_TYPE_EXTERNAL;
+        }
         for (i = 0; i < expression->as.array_literal.element_count; i++) {
             if (!mr_lower_expression(context,
                                   expression->as.array_literal.elements[i],
-                                  &instruction.as.array_literal.elements[i])) {
+                                  &instruction.as.array_literal.elements[i]) ||
+                !mr_keep_operand_value(
+                    context,
+                    expression->as.array_literal.elements[i],
+                    &instruction.as.array_literal.elements[i],
+                    mr_expressions_may_write(
+                        (HirExpression *const *)expression->as.array_literal.elements + i + 1,
+                        expression->as.array_literal.element_count - i - 1))) {
                 mr_instruction_free(&instruction);
                 return false;
             }

@@ -165,6 +165,24 @@ bool hr_lower_top_level_decls(HirBuildContext *context) {
                     hir_decl->as.asm_decl.parameter_names[p] =
                         ast_copy_text(adecl->parameters.items[p].name);
                 }
+                /* The types a call through a function value converts its
+                 * arguments to. An untyped parameter stays external. */
+                hir_decl->as.asm_decl.parameter_types = calloc(adecl->parameters.count,
+                                                               sizeof(CheckedType));
+                for (p = 0; hir_decl->as.asm_decl.parameter_types &&
+                            p < adecl->parameters.count; p++) {
+                    const ResolvedType *resolved = adecl->parameters.items[p].is_untyped
+                        ? NULL
+                        : type_resolver_get_type(&context->checker->resolver,
+                                                 &adecl->parameters.items[p].type);
+
+                    if (resolved) {
+                        hir_decl->as.asm_decl.parameter_types[p] =
+                            hr_checked_type_from_resolved_type(*resolved);
+                    } else {
+                        hir_decl->as.asm_decl.parameter_types[p].kind = CHECKED_TYPE_EXTERNAL;
+                    }
+                }
             }
 
             if (!hir_decl->as.asm_decl.name ||

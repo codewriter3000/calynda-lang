@@ -139,16 +139,11 @@ typedef struct {
 } HirPostDecrementExpression;
 
 typedef enum {
-    HIR_MEMORY_MALLOC = 0,
-    HIR_MEMORY_CALLOC,
-    HIR_MEMORY_REALLOC,
-    HIR_MEMORY_FREE,
-    HIR_MEMORY_DEREF,
-    HIR_MEMORY_ADDR,
-    HIR_MEMORY_OFFSET,
-    HIR_MEMORY_STORE,
-    HIR_MEMORY_CLEANUP,
-    HIR_MEMORY_STACKALLOC
+/* Generated from surface/builtins.def, in the same order as AstMemoryOpKind. */
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) HIR_MEMORY_##id,
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+    HIR_MEMORY_OP_COUNT
 } HirMemoryOpKind;
 
 typedef struct {
@@ -156,8 +151,13 @@ typedef struct {
     HirExpression  **arguments;
     size_t           argument_count;
     size_t           element_size; /* sizeof(T) for ptr<T>; 0 = word-size (untyped) */
+    CheckedType      element_type; /* T, when has_element_type */
+    bool             has_element_type;
     bool             is_checked_ptr; /* true when first arg is ptr<T, checked> */
     bool             is_mmio; /* true when first arg is mmio<T> and accesses must stay volatile */
+    /* cleanup(pointer, free): the pointer is released with free itself, and
+     * there is no second argument. */
+    bool             cleanup_with_free;
 } HirMemoryOpExpression;
 
 typedef enum {

@@ -1,0 +1,3 @@
+// expect-error: Unknown module
+import does.not.exist;
+start -> 0;

@@ -13,7 +13,9 @@ static bool mr_append_memory_deref_size_argument(MirUnitBuildContext *context,
     argument->kind = MIR_VALUE_LITERAL;
     argument->type = int64_type;
     argument->as.literal.kind = AST_LITERAL_INTEGER;
-    snprintf(element_size_text, sizeof(element_size_text), "%zu", element_size);
+    /* An untyped address holds 8-byte words. */
+    snprintf(element_size_text, sizeof(element_size_text), "%zu",
+             element_size != 0 ? element_size : (size_t)8);
     argument->as.literal.text = ast_copy_text(element_size_text);
     if (!argument->as.literal.text) {
         mr_set_error(context->build,
@@ -45,6 +47,7 @@ static bool mr_load_memory_deref_lvalue(MirUnitBuildContext *context,
         }
     } else if (lvalue->as.memory_deref.is_checked_ptr) {
         function_name = "__calynda_bc_deref";
+        argument_count = 2;
     } else if (lvalue->as.memory_deref.element_size != 0 &&
                lvalue->as.memory_deref.element_size != 8) {
         function_name = "__calynda_deref_sized";
@@ -126,6 +129,7 @@ static bool mr_store_memory_deref_lvalue(MirUnitBuildContext *context,
         }
     } else if (lvalue->as.memory_deref.is_checked_ptr) {
         function_name = "__calynda_bc_store";
+        argument_count = 3;
     } else if (lvalue->as.memory_deref.element_size != 0 &&
                lvalue->as.memory_deref.element_size != 8) {
         function_name = "__calynda_store_sized";
@@ -437,4 +441,40 @@ bool mr_store_lvalue_value(MirUnitBuildContext *context,
         return false;
     }
 
-#include "mir_lvalue_p2.inc"
+    switch (lvalue->kind) {
+    case MIR_LVALUE_LOCAL:
+        if (lvalue->is_cell) {
+            return mr_emit_cell_write(context, lvalue->as.local_index,
+                                       value, source_span);
+        }
+        return mr_append_store_local_instruction(context,
+                                              lvalue->as.local_index,
+                                              value,
+                                              source_span);
+    case MIR_LVALUE_GLOBAL:
+        return mr_append_store_global_instruction(context,
+                                               lvalue->as.global_name,
+                                               value,
+                                               source_span);
+    case MIR_LVALUE_INDEX:
+        return mr_append_store_index_instruction(context,
+                                              &lvalue->as.index.target,
+                                              &lvalue->as.index.index,
+                                              value,
+                                              source_span);
+    case MIR_LVALUE_MEMBER:
+        return mr_append_store_member_instruction(context,
+                                               &lvalue->as.member.target,
+                                               lvalue->as.member.member,
+                                               value,
+                                               source_span);
+    case MIR_LVALUE_MEMORY_DEREF:
+        return mr_store_memory_deref_lvalue(context,
+                                            lvalue,
+                                            value,
+                                            source_span);
+    }
+
+    mr_value_free(&value);
+    return false;
+}

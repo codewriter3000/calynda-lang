@@ -1,0 +1,6 @@
+// expect-error: Cannot assign to final symbol
+start -> {
+    final int32 x = 1;
+    x = 2;
+    return x;
+};

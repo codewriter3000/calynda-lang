@@ -1,0 +1,12 @@
+// expect-stdout: 250 5 7 true true
+import io.stdlib;
+
+start -> {
+    byte b = 250;
+    uint8 same = b;
+    byte back = same;
+    long big = 5;
+    int n = 7;
+    stdlib.print(`${back} ${big} ${n} ${b / 2 == 125} ${typeof(n) == "int32"}`);
+    return 0;
+};

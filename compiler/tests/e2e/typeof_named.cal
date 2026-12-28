@@ -1,0 +1,10 @@
+// expect-stdout: int32[]|arr<?>|arr<?>|string[]
+import io.stdlib;
+start(string[] args) -> {
+    int32[] values = [1, 2, 3];
+    arr<?> mixed = [1, true];
+    string homogeneousType = typeof(values);
+    string heteroType = typeof(mixed);
+    stdlib.print(`${homogeneousType}|${heteroType}|${typeof(mixed)}|${typeof(args)}`);
+    return 0;
+};

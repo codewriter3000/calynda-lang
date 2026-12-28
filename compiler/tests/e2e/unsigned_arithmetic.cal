@@ -1,0 +1,31 @@
+// Unsigned division, remainder, shifts and comparisons use the unsigned
+// instructions on every target; signed ones keep the sign.
+// expect-stdout: 2147483647 1 2147483647
+// expect-stdout: -2 -1 -1
+// expect-stdout: true false true false
+// expect-stdout: false true false true
+// expect-stdout: 9223372036854775807 4
+// expect-stdout: 6 4 0 255
+import io.stdlib;
+
+uint32 big = 4294967295;
+int32 negative = -4;
+
+start -> {
+    uint32 two = 2;
+    int32 itwo = 2;
+    uint32 one = 1;
+    uint64 huge = 18446744073709551615;
+    uint64 wide_two = 2;
+    uint8 small = 5;
+    uint8 wrapped = 0;
+    stdlib.print(`${big / two} ${big % two} ${big >> one}`);
+    stdlib.print(`${negative / itwo} ${negative % 3} ${negative >> 2}`);
+    stdlib.print(`${big > two} ${big < two} ${big >= two} ${big <= two}`);
+    stdlib.print(`${negative > itwo} ${negative < itwo} ${negative >= itwo} ${negative <= itwo}`);
+    stdlib.print(`${huge / wide_two} ${int32(small) - 1}`);
+    ++small;
+    wrapped--;
+    stdlib.print(`${small} ${--small - 1} ${int32(wrapped) - 255} ${wrapped}`);
+    return 0;
+};

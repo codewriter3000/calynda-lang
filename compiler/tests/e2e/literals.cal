@@ -1,0 +1,14 @@
+// expect-stdout: 9223372036854775807 18446744073709551615 9223372032559808511 x 202 200 same nl
+import io.stdlib;
+
+start -> {
+    int64 l = 9223372036854775807;
+    uint64 u = 18446744073709551615;
+    int64 m = l - 4294967296;
+    char c = 'x';
+    char nl = '\n';
+    int32 h = 0xAF + 0b1100 + 0o17;
+    uint8 small = 200;
+    stdlib.print(`${l} ${u} ${m} ${c} ${h} ${small} ${c == 'x' ? "same" : "diff"} ${nl == '\n' ? "nl" : "no"}`);
+    return 0;
+};

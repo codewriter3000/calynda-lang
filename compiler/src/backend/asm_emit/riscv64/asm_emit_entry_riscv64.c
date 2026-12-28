@@ -169,7 +169,7 @@ bool ae_emit_closure_wrapper_riscv64(AsmEmitContext *context, FILE *out,
     size_t cleanup_bytes;
     size_t stack_pad;
 
-    if (unit->kind != LIR_UNIT_LAMBDA) {
+    if (!ae_unit_needs_closure_wrapper(context, unit)) {
         return true;
     }
 
@@ -189,7 +189,8 @@ bool ae_emit_closure_wrapper_riscv64(AsmEmitContext *context, FILE *out,
     }
 
     /* Prologue: save ra, s0, s11; set closure env = a0 */
-    if (!ae_emit_line(out,
+    if (!ae_emit_closure_signature(out, unit) ||
+        !ae_emit_line(out,
                    ".globl %s\n"
                    "%s:\n"
                    "    addi sp, sp, -32\n"

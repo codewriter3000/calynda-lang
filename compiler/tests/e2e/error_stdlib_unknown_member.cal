@@ -1,0 +1,7 @@
+// expect-error: Module 'io.stdlib' has no member 'printt'
+import io.stdlib;
+
+start -> {
+    stdlib.printt("x");
+    return 0;
+};

@@ -24,38 +24,15 @@ const char *calynda_rt_object_kind_name(CalyndaRtObjectKind kind) {
         return "future";
     case CALYNDA_RT_OBJECT_ATOMIC:
         return "atomic";
+    case CALYNDA_RT_OBJECT_BOX:
+        return "box";
     }
 
     return "unknown";
 }
 
 const char *calynda_rt_type_tag_name(CalyndaRtTypeTag tag) {
-    switch (tag) {
-    case CALYNDA_RT_TYPE_VOID:
-        return "void";
-    case CALYNDA_RT_TYPE_BOOL:
-        return "bool";
-    case CALYNDA_RT_TYPE_INT32:
-        return "int32";
-    case CALYNDA_RT_TYPE_INT64:
-        return "int64";
-    case CALYNDA_RT_TYPE_STRING:
-        return "string";
-    case CALYNDA_RT_TYPE_ARRAY:
-        return "array";
-    case CALYNDA_RT_TYPE_CLOSURE:
-        return "closure";
-    case CALYNDA_RT_TYPE_EXTERNAL:
-        return "external";
-    case CALYNDA_RT_TYPE_RAW_WORD:
-        return "raw-word";
-    case CALYNDA_RT_TYPE_UNION:
-        return "union";
-    case CALYNDA_RT_TYPE_HETERO_ARRAY:
-        return "hetero-array";
-    }
-
-    return "unknown";
+    return calynda_type_tag_name(tag);
 }
 
 bool calynda_rt_dump_layout(FILE *out) {
@@ -67,7 +44,7 @@ bool calynda_rt_dump_layout(FILE *out) {
             "RuntimeLayout word=uint64 raw-scalar-or-object-handle\n"
             "  ObjectHeader size=%zu magic=0x%08X fields=[magic:uint32, kind:uint32]\n"
             "  String size=%zu payload=[length:size_t, bytes:char*]\n"
-            "  Array size=%zu payload=[count:size_t, elements:uint64*]\n"
+            "  Array size=%zu payload=[count:size_t, elements:uint64*, element_tag:uint64]\n"
             "  Closure size=%zu payload=[entry:void*, capture_count:size_t, captures:uint64*]\n"
             "  Package size=%zu payload=[name:char*]\n"
             "  ExternCallable size=%zu payload=[kind:uint32, name:char*]\n"

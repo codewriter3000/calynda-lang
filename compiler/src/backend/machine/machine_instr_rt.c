@@ -72,8 +72,20 @@ bool mc_emit_instruction_runtime(MachineBuildContext *context,
         const RuntimeAbiHelperSignature *signature =
             runtime_abi_get_helper_signature(context->program->target,
                                              selected->selection.as.runtime_helper);
+        RuntimeAbiHelperSignature dynamic_signature;
         char *callee = NULL;
         bool ok;
+
+        /*
+         * A callee of static type `external` has no known signature: the
+         * arguments were coerced to dynamic values and the runtime converts
+         * them, and the result, against the callee's real signature.
+         */
+        if (signature && instruction->as.call.callee.type.kind == CHECKED_TYPE_EXTERNAL) {
+            dynamic_signature = *signature;
+            dynamic_signature.name = "__calynda_rt_call_dynamic";
+            signature = &dynamic_signature;
+        }
 
         if (!mc_format_operand(td, lir_unit, codegen_unit, instruction->as.call.callee, &callee)) {
             return false;
@@ -177,6 +189,9 @@ bool mc_emit_instruction_runtime(MachineBuildContext *context,
              (instruction->as.array_literal.element_count > 0
                   ? mc_append_line(context, block, "lea %s, helper(0)", arg1)
                   : mc_append_line(context, block, "mov %s, null", arg1)) &&
+             mc_append_line(context, block, "mov %s, type(%s)", arg2,
+                            runtime_abi_value_type_name(
+                                instruction->as.array_literal.element_type)) &&
              mc_emit_runtime_helper_call(context, codegen_unit, signature, block, false) &&
              mc_emit_store_vreg(context,
                                 codegen_unit,

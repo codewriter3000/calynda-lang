@@ -1,0 +1,4 @@
+// expect-error: Cannot assign to member 'count': members are read-only
+import io.stdlib;
+int32 f = (var o) -> { o.count = 5; return 0; };
+start -> f(3);

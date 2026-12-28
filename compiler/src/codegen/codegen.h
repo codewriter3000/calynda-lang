@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include "diagnostic.h"
 
 typedef struct CodegenBlock CodegenBlock;
 typedef struct CodegenUnit CodegenUnit;
@@ -102,11 +103,11 @@ typedef enum {
     CODEGEN_RUNTIME_MUTEX_NEW,
     CODEGEN_RUNTIME_MUTEX_LOCK,
     CODEGEN_RUNTIME_MUTEX_UNLOCK,
-    /* Future helpers (alpha.2) */
+    /* Future helpers */
     CODEGEN_RUNTIME_FUTURE_SPAWN,
     CODEGEN_RUNTIME_FUTURE_GET,
     CODEGEN_RUNTIME_FUTURE_CANCEL,
-    /* Atomic helpers (alpha.2) */
+    /* Atomic helpers */
     CODEGEN_RUNTIME_ATOMIC_NEW,
     CODEGEN_RUNTIME_ATOMIC_LOAD,
     CODEGEN_RUNTIME_ATOMIC_STORE,
@@ -164,12 +165,7 @@ struct CodegenUnit {
     bool                   is_boot;
 };
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} CodegenBuildError;
+typedef CalyndaDiagnostic CodegenBuildError;
 
 typedef struct {
     CodegenTargetKind        target;

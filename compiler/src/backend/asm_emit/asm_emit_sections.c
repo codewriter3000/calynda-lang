@@ -87,7 +87,7 @@ bool ae_emit_unit_text(AsmEmitContext *context,
         if (!ae_emit_line(out, ".globl %s\n%s:\n", symbol->symbol, symbol->symbol) ||
             !ae_emit_line(out, "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n"))
             return false;
-        if (frame_size > 0 && !ae_emit_line(out, "    sub sp, sp, #%zu\n", frame_size))
+        if (!ae_arm64_emit_adjust_sp(out, "sub", frame_size))
             return false;
         if (!ae_emit_line(out, "    str x16, [x29, #-8]\n"))
             return false;
@@ -133,7 +133,7 @@ bool ae_emit_unit_text(AsmEmitContext *context,
         for (instruction_index = 0;
              instruction_index < unit->blocks[block_index].instruction_count;
              instruction_index++) {
-            const char *itext = unit->blocks[block_index].instructions[instruction_index].text;
+            const MachineInstruction *itext = &unit->blocks[block_index].instructions[instruction_index];
             bool instr_ok;
 
             if (is_arm64) {
@@ -274,12 +274,14 @@ bool ae_emit_rodata(FILE *out, const AsmEmitContext *context) {
                                   "    .long %u\n"
                                   "    .quad 0\n"
                                   "    .quad %zu\n"
-                                  "    .quad .Larr_elems_%zu\n",
+                                  "    .quad .Larr_elems_%zu\n"
+                                  "    .quad %lld\n",
                                   static_array_index,
                                   CALYNDA_RT_OBJECT_MAGIC,
                                   CALYNDA_RT_OBJECT_ARRAY,
                                   object->element_count,
-                                  static_array_index)) {
+                                  static_array_index,
+                                  ae_runtime_type_tag_value(object->element_type_name))) {
                     return false;
                 }
             } else if (!ae_emit_line(out,
@@ -289,10 +291,12 @@ bool ae_emit_rodata(FILE *out, const AsmEmitContext *context) {
                                      "    .long %u\n"
                                      "    .quad 0\n"
                                      "    .quad 0\n"
-                                     "    .quad 0\n",
+                                     "    .quad 0\n"
+                                     "    .quad %lld\n",
                                      static_array_index,
                                      CALYNDA_RT_OBJECT_MAGIC,
-                                     CALYNDA_RT_OBJECT_ARRAY)) {
+                                     CALYNDA_RT_OBJECT_ARRAY,
+                                     ae_runtime_type_tag_value(object->element_type_name))) {
                 return false;
             }
         }
@@ -302,5 +306,185 @@ bool ae_emit_rodata(FILE *out, const AsmEmitContext *context) {
     return true;
 }
 
-#include "asm_emit_sections_p2.inc"
+static bool ae_emit_static_array_global_symbol(FILE *out,
+                                               const MachineStaticArrayBinding *binding) {
+    char *sanitized;
+    char *symbol;
+    bool ok;
+
+    if (!out || !binding || !binding->global_name) {
+        return false;
+    }
+
+    sanitized = ae_sanitize_symbol(binding->global_name);
+    if (!sanitized) {
+        return false;
+    }
+
+    symbol = ae_copy_format("calynda_global_%s", sanitized);
+    free(sanitized);
+    if (!symbol) {
+        return false;
+    }
+
+    ok = ae_emit_line(out,
+                      ".globl %s\n"
+                      "%s:\n"
+                      "    .quad .Larr_obj_%zu\n",
+                      symbol,
+                      symbol,
+                      binding->object_index);
+    free(symbol);
+    return ok;
+}
+
+bool ae_emit_data(FILE *out, const AsmEmitContext *context) {
+    size_t i;
+    bool has_reachable_static_array_bindings = false;
+
+    if (!context) {
+        return false;
+    }
+    if (context->program) {
+        for (i = 0; i < context->program->static_array_binding_count; i++) {
+            if (ae_is_static_array_binding_reachable(
+                    context,
+                    &context->program->static_array_bindings[i])) {
+                has_reachable_static_array_bindings = true;
+                break;
+            }
+        }
+    }
+    if (context->global_symbol_count == 0 && context->string_literal_count == 0 &&
+        context->type_descriptor_count == 0 &&
+        !has_reachable_static_array_bindings) {
+        return true;
+    }
+    if (!ae_emit_line(out, ".data\n")) {
+        return false;
+    }
+    for (i = 0; i < context->string_literal_count; i++) {
+        if (!ae_emit_line(out,
+                       "    .balign 8\n"
+                       "%s:\n"
+                       "    .long %u\n"
+                       "    .long %u\n"
+                       "    .quad 0\n"
+                       "    .quad %zu\n"
+                       "    .quad %s\n",
+                       context->string_literals[i].object_label,
+                       CALYNDA_RT_OBJECT_MAGIC,
+                       CALYNDA_RT_OBJECT_STRING,
+                       context->string_literals[i].length,
+                       context->string_literals[i].bytes_label)) {
+            return false;
+        }
+        if (!ae_emit_line(out, "%s:\n", context->string_literals[i].bytes_label)) {
+            return false;
+        }
+        if (context->string_literals[i].length == 0) {
+            if (!ae_emit_line(out, "    .byte 0\n")) {
+                return false;
+            }
+        } else {
+            size_t j;
+
+            if (!ae_emit_line(out, "    .byte ")) {
+                return false;
+            }
+            for (j = 0; j < context->string_literals[i].length; j++) {
+                if (j > 0 && !ae_emit_line(out, ", ")) {
+                    return false;
+                }
+                if (!ae_emit_line(out,
+                               "%u",
+                               (unsigned int)(unsigned char)context->string_literals[i].text[j])) {
+                    return false;
+                }
+            }
+            if (!ae_emit_line(out, ", 0\n")) {
+                return false;
+            }
+        }
+    }
+    if (!ae_emit_type_descriptors(out, context)) {
+        return false;
+    }
+    if (context->program) {
+        for (i = 0; i < context->program->static_array_binding_count; i++) {
+            if (!ae_is_static_array_binding_reachable(
+                    context,
+                    &context->program->static_array_bindings[i])) {
+                continue;
+            }
+            if (!ae_emit_static_array_global_symbol(out,
+                                                    &context->program->static_array_bindings[i])) {
+                return false;
+            }
+        }
+    }
+    for (i = 0; i < context->global_symbol_count; i++) {
+        if (ae_find_static_array_binding(context, context->global_symbols[i].name) ||
+            context->global_symbols[i].is_thread_local) {
+            continue;
+        }
+
+        char *sanitized = ae_sanitize_symbol(context->global_symbols[i].name);
+
+        if (!sanitized) {
+            return false;
+        }
+        if (!ae_emit_line(out, ".globl %s\n%s:\n", context->global_symbols[i].symbol, context->global_symbols[i].symbol)) {
+            free(sanitized);
+            return false;
+        }
+        if (context->global_symbols[i].has_store) {
+            if (!ae_emit_line(out, "    .quad 0\n")) {
+                free(sanitized);
+                return false;
+            }
+        } else {
+            bool is_external_callable =
+                ae_starts_with(context->global_symbols[i].name, "__calynda_") ||
+                strcmp(context->global_symbols[i].name, "malloc") == 0 ||
+                strcmp(context->global_symbols[i].name, "calloc") == 0 ||
+                strcmp(context->global_symbols[i].name, "realloc") == 0 ||
+                strcmp(context->global_symbols[i].name, "free") == 0;
+
+            if (!ae_emit_line(out,
+                              is_external_callable ? "    .quad %s\n"
+                                                   : "    .quad __calynda_pkg_%s\n",
+                              is_external_callable ? context->global_symbols[i].name : sanitized)) {
+                free(sanitized);
+                return false;
+            }
+        }
+        free(sanitized);
+    }
+    return true;
+}
+
+/* thread_local bindings: the initial image every thread's copy starts from. */
+bool ae_emit_thread_local_data(FILE *out, const AsmEmitContext *context) {
+    bool emitted_header = false;
+    size_t i;
+
+    for (i = 0; i < context->global_symbol_count; i++) {
+        if (!context->global_symbols[i].is_thread_local) {
+            continue;
+        }
+        if (!emitted_header) {
+            if (!ae_emit_line(out, ".section .tdata,\"awT\",@progbits\n")) {
+                return false;
+            }
+            emitted_header = true;
+        }
+        if (!ae_emit_line(out, "    .balign 8\n%s:\n    .quad %lld\n",
+                          context->global_symbols[i].symbol,
+                          context->global_symbols[i].initial_bits)) {
+            return false;
+        }
+    }
+    return true;
+}
 

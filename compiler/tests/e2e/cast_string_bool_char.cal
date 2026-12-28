@@ -1,0 +1,6 @@
+// expect-stdout: 13 1 120
+import io.stdlib;
+start -> {
+    stdlib.print(`${int32("12") + 1} ${int32(true)} ${int32('x')}`);
+    return 0;
+};

@@ -1,0 +1,11 @@
+// expect-stdout: 11 11
+import io.stdlib;
+start -> {
+    int32 x = 1;
+    var get = () -> x;
+    var inc = () -> { x = x + 1; return x; };
+    x = 10;
+    inc();
+    stdlib.print(`${get()} ${x}`);
+    return 0;
+};

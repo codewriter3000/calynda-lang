@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "diagnostic.h"
 
 typedef enum {
     SYMBOL_KIND_PACKAGE = 0,
@@ -46,6 +47,7 @@ struct Symbol {
     bool            is_thread_local;
     bool            is_untyped;     /* SYMBOL_KIND_PARAMETER declared with `var` */
     bool            is_block;       /* SYMBOL_KIND_PARAMETER declared with `|var` */
+    bool            is_varargs;     /* SYMBOL_KIND_PARAMETER declared with `Type...` */
     size_t          generic_param_count;
     AstSourceSpan   declaration_span;
     const void     *declaration;
@@ -99,12 +101,7 @@ typedef struct {
     AstSourceSpan        source_span;
 } UnresolvedIdentifier;
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} SymbolTableError;
+typedef CalyndaDiagnostic SymbolTableError;
 
 typedef struct {
     const AstProgram      *program;
@@ -161,6 +158,10 @@ const OverloadSet *symbol_table_lookup_overload_set(const SymbolTable *table,
                                                     const char *name);
 const Symbol *symbol_table_resolve_identifier(const SymbolTable *table,
                                               const AstExpression *identifier);
+/* True for `cleanup(pointer, free)` where free is the built-in, which is
+ * the case unless the program declares its own `free`. */
+bool symbol_table_cleanup_uses_builtin_free(const SymbolTable *table,
+                                            const AstExpression *memory_operation);
 const OverloadSet *symbol_table_resolve_overload_set(const SymbolTable *table,
                                                      const AstExpression *identifier);
 const SymbolResolution *symbol_table_find_resolution(const SymbolTable *table,

@@ -2,6 +2,20 @@
 #define HIR_INTERNAL_H
 
 #include "hir.h"
+#include "support.h"
+
+/*
+ * The type checker gives a function value its function type. HIR describes
+ * the same value by what it returns, together with is_callable and a
+ * signature, and everything after HIR is written against that form.
+ */
+static inline CheckedType hr_info_type(const TypeCheckInfo *info) {
+    if (info->is_callable && info->type.kind == CHECKED_TYPE_FUNCTION &&
+        info->type.array_depth == 0) {
+        return info->callable_return_type;
+    }
+    return info->type;
+}
 
 typedef struct {
     HirProgram         *program;
@@ -35,8 +49,6 @@ void hr_set_error(HirBuildContext *context,
                   const AstSourceSpan *related_span,
                   const char *format,
                   ...);
-bool hr_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size);
 char *hr_qualified_name_to_string(const AstQualifiedName *name);
 bool hr_append_named_symbol(HirNamedSymbol **items, size_t *count,
                             size_t *capacity, HirNamedSymbol symbol);

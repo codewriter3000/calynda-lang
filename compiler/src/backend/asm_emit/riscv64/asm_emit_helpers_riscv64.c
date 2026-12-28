@@ -225,70 +225,65 @@ bool ae_rv64_emit_stack_adjust(FILE *out, long long delta) {
 /*  RV64 mov helper: handles reg/imm/mem/addr combinations             */
 /* ------------------------------------------------------------------ */
 
+/* Returns the register that holds `operand`'s value, loading it into
+ * `scratch` first when it is not already in a register. NULL on failure. */
+static const char *ae_rv64_value_register(FILE *out, const AsmOperand *operand, const char *scratch) {
+    switch (operand->kind) {
+    case ASM_OPERAND_REGISTER:
+        return operand->text;
+    case ASM_OPERAND_IMMEDIATE:
+        return ae_emit_line(out, "    li %s, %s\n", scratch, operand->text) ? scratch : NULL;
+    case ASM_OPERAND_MEMORY:
+        return ae_rv64_emit_load(out, scratch, operand->text) ? scratch : NULL;
+    case ASM_OPERAND_ADDRESS:
+        return ae_emit_line(out, "    la %s, %s\n", scratch, operand->text) ? scratch : NULL;
+    case ASM_OPERAND_GLOBAL:
+        return ae_emit_line(out, "    la %s, %s\n", scratch, operand->text) &&
+               ae_emit_line(out, "    ld %s, 0(%s)\n", scratch, scratch)
+            ? scratch : NULL;
+    case ASM_OPERAND_THREAD_LOCAL:
+        /* The thread pointer (tp) plus the variable's fixed offset. */
+        return ae_emit_line(out, "    lui %s, %%tprel_hi(%s)\n", scratch, operand->text) &&
+               ae_emit_line(out, "    add %s, %s, tp, %%tprel_add(%s)\n", scratch, scratch, operand->text) &&
+               ae_emit_line(out, "    ld %s, %%tprel_lo(%s)(%s)\n", scratch, operand->text, scratch)
+            ? scratch : NULL;
+    default:
+        ae_set_error("the riscv64 backend cannot use '%s' as a value operand",
+                     operand->text ? operand->text : "?");
+        return NULL;
+    }
+}
+
 bool ae_rv64_emit_mov(FILE *out, AsmOperand *dest, AsmOperand *src) {
-    /* reg ← reg */
-    if (dest->kind == ASM_OPERAND_REGISTER && src->kind == ASM_OPERAND_REGISTER) {
-        return ae_emit_line(out, "    mv %s, %s\n", dest->text, src->text);
-    }
-    /* reg ← immediate */
-    if (dest->kind == ASM_OPERAND_REGISTER && src->kind == ASM_OPERAND_IMMEDIATE) {
-        return ae_emit_line(out, "    li %s, %s\n", dest->text, src->text);
-    }
-    /* reg ← memory (load) */
-    if (dest->kind == ASM_OPERAND_REGISTER && src->kind == ASM_OPERAND_MEMORY) {
-        return ae_rv64_emit_load(out, dest->text, src->text);
-    }
-    /* memory ← reg (store) */
-    if (dest->kind == ASM_OPERAND_MEMORY && src->kind == ASM_OPERAND_REGISTER) {
-        return ae_rv64_emit_store(out, src->text, dest->text);
-    }
-    /* memory ← immediate: use t0 as scratch */
-    if (dest->kind == ASM_OPERAND_MEMORY && src->kind == ASM_OPERAND_IMMEDIATE) {
-        return ae_emit_line(out, "    li t0, %s\n", src->text) &&
-               ae_rv64_emit_store(out, "t0", dest->text);
-    }
-    /* memory ← memory: load into scratch, store */
-    if (dest->kind == ASM_OPERAND_MEMORY && src->kind == ASM_OPERAND_MEMORY) {
-        return ae_rv64_emit_load(out, "t0", src->text) &&
-               ae_rv64_emit_store(out, "t0", dest->text);
-    }
-    /* reg/mem ← address: load address via la pseudo */
-    if (src->kind == ASM_OPERAND_ADDRESS) {
-        const char *dreg = (dest->kind == ASM_OPERAND_REGISTER) ? dest->text : "t0";
-        bool ok = ae_emit_line(out, "    la %s, %s\n", dreg, src->text);
+    const char *value;
 
-        if (ok && dest->kind == ASM_OPERAND_MEMORY) {
-            ok = ae_rv64_emit_store(out, "t0", dest->text);
-        }
-        return ok;
-    }
-    /* address ← reg/imm/mem: store to global (la to get address, then sd) */
-    if (dest->kind == ASM_OPERAND_ADDRESS) {
-        const char *value_reg = "s1";
-        bool ok;
-
+    /* reg ← anything: load straight into the destination. */
+    if (dest->kind == ASM_OPERAND_REGISTER) {
         if (src->kind == ASM_OPERAND_REGISTER) {
-            value_reg = src->text;
-        } else if (src->kind == ASM_OPERAND_IMMEDIATE) {
-            if (!ae_emit_line(out, "    li s1, %s\n", src->text)) {
-                return false;
-            }
-        } else if (src->kind == ASM_OPERAND_MEMORY) {
-            if (!ae_rv64_emit_load(out, "s1", src->text)) {
-                return false;
-            }
-        } else if (src->kind == ASM_OPERAND_ADDRESS) {
-            if (!ae_emit_line(out, "    la s1, %s\n", src->text) ||
-                !ae_emit_line(out, "    ld s1, 0(s1)\n")) {
-                return false;
-            }
-        } else {
-            return false;
+            return ae_emit_line(out, "    mv %s, %s\n", dest->text, src->text);
         }
-        ok = ae_emit_line(out, "    la t0, %s\n", dest->text) &&
-             ae_emit_line(out, "    sd %s, 0(t0)\n", value_reg);
-        return ok;
+        return ae_rv64_value_register(out, src, dest->text) != NULL;
     }
+
+    /* memory or global ← anything: the value goes through s1 unless it is
+     * already in a register (t0 is used to form the address). */
+    value = ae_rv64_value_register(out, src, "s1");
+    if (!value) {
+        return false;
+    }
+    if (dest->kind == ASM_OPERAND_MEMORY) {
+        return ae_rv64_emit_store(out, value, dest->text);
+    }
+    if (dest->kind == ASM_OPERAND_GLOBAL) {
+        return ae_emit_line(out, "    la t0, %s\n", dest->text) &&
+               ae_emit_line(out, "    sd %s, 0(t0)\n", value);
+    }
+    if (dest->kind == ASM_OPERAND_THREAD_LOCAL) {
+        return ae_emit_line(out, "    lui t0, %%tprel_hi(%s)\n", dest->text) &&
+               ae_emit_line(out, "    add t0, t0, tp, %%tprel_add(%s)\n", dest->text) &&
+               ae_emit_line(out, "    sd %s, %%tprel_lo(%s)(t0)\n", value, dest->text);
+    }
+    ae_set_error("the riscv64 backend cannot store into '%s'", dest->text ? dest->text : "?");
     return false;
 }
 
@@ -303,33 +298,24 @@ bool ae_rv64_emit_alu3(FILE *out, const char *mnemonic,
     const char *s2 = src2->text;
     bool ok;
 
-    /* Load memory operands into scratch registers */
-    if (src1->kind == ASM_OPERAND_MEMORY) {
-        if (!ae_rv64_emit_load(out, "t0", src1->text)) {
-            return false;
-        }
-        s1 = "t0";
-    }
-    if (src2->kind == ASM_OPERAND_MEMORY) {
-        if (!ae_rv64_emit_load(out, "s1", src2->text)) {
-            return false;
-        }
-        s2 = "s1";
-    }
-    /* Handle immediate src2 for instructions that need register operands */
-    if (src2->kind == ASM_OPERAND_IMMEDIATE) {
-        if (!ae_emit_line(out, "    li s1, %s\n", src2->text)) {
-            return false;
-        }
-        s2 = "s1";
-    }
-    if (src1->kind == ASM_OPERAND_IMMEDIATE) {
-        if (!ae_emit_line(out, "    li t0, %s\n", src1->text)) {
-            return false;
-        }
-        s1 = "t0";
+    /* Both sources are registers: anything else is loaded into scratch. */
+    s1 = ae_rv64_value_register(out, src1, "t0");
+    s2 = s1 ? ae_rv64_value_register(out, src2, "s1") : NULL;
+    if (!s1 || !s2) {
+        return false;
     }
 
+    if (dest->kind == ASM_OPERAND_GLOBAL) {
+        return ae_emit_line(out, "    %s s1, %s, %s\n", mnemonic, s1, s2) &&
+               ae_emit_line(out, "    la t0, %s\n", dest->text) &&
+               ae_emit_line(out, "    sd s1, 0(t0)\n");
+    }
+    if (dest->kind == ASM_OPERAND_THREAD_LOCAL) {
+        return ae_emit_line(out, "    %s s1, %s, %s\n", mnemonic, s1, s2) &&
+               ae_emit_line(out, "    lui t0, %%tprel_hi(%s)\n", dest->text) &&
+               ae_emit_line(out, "    add t0, t0, tp, %%tprel_add(%s)\n", dest->text) &&
+               ae_emit_line(out, "    sd s1, %%tprel_lo(%s)(t0)\n", dest->text);
+    }
     if (dest->kind == ASM_OPERAND_MEMORY) {
         ok = ae_emit_line(out, "    %s t0, %s, %s\n", mnemonic, s1, s2) &&
              ae_rv64_emit_store(out, "t0", dest->text);
@@ -357,13 +343,10 @@ bool ae_rv64_emit_two_op(FILE *out, const char *mnemonic,
     /* neg Xd, Xn / not Xd, Xn — two-operand form */
     if (strcmp(mnemonic, "neg") == 0 || strcmp(mnemonic, "not") == 0 ||
         strcmp(mnemonic, "seqz") == 0 || strcmp(mnemonic, "snez") == 0) {
-        const char *src = right->text;
+        const char *src = ae_rv64_value_register(out, right, "t0");
 
-        if (right->kind == ASM_OPERAND_MEMORY) {
-            if (!ae_rv64_emit_load(out, "t0", right->text)) {
-                return false;
-            }
-            src = "t0";
+        if (!src) {
+            return false;
         }
         if (left->kind == ASM_OPERAND_MEMORY) {
             return ae_emit_line(out, "    %s t0, %s\n", mnemonic, src) &&
@@ -405,13 +388,10 @@ bool ae_rv64_emit_two_op(FILE *out, const char *mnemonic,
     }
     /* mvn → not (ARM64 mnemonic remapping) */
     if (strcmp(mnemonic, "mvn") == 0) {
-        const char *src = right->text;
+        const char *src = ae_rv64_value_register(out, right, "t0");
 
-        if (right->kind == ASM_OPERAND_MEMORY) {
-            if (!ae_rv64_emit_load(out, "t0", right->text)) {
-                return false;
-            }
-            src = "t0";
+        if (!src) {
+            return false;
         }
         if (left->kind == ASM_OPERAND_MEMORY) {
             return ae_emit_line(out, "    not t0, %s\n", src) &&
@@ -421,4 +401,78 @@ bool ae_rv64_emit_two_op(FILE *out, const char *mnemonic,
     }
     /* Generic two-operand fallback */
     return ae_emit_line(out, "    %s %s, %s\n", mnemonic, left->text, right->text);
+}
+
+/* ------------------------------------------------------------------ */
+/*  RV64 floating point (D extension). F0/F1 are ft0/ft1; t6 is        */
+/*  scratch. See AeFloatOp in asm_emit_internal.h.                      */
+/* ------------------------------------------------------------------ */
+
+bool ae_emit_float_instruction_riscv64(FILE *out, AeFloatOp op,
+                                       int register_index, const AsmOperand *operand) {
+    const char *fp = register_index == 0 ? "ft0" : "ft1";
+    const char *reg = NULL;
+
+    if (op == AE_FP_LOAD || op == AE_FP_CONV_S || op == AE_FP_CONV_U) {
+        if (operand->kind == ASM_OPERAND_REGISTER) {
+            reg = operand->text;
+        } else {
+            char scratch_name[] = "t6";
+            AsmOperand scratch;
+            AsmOperand source = *operand;
+
+            scratch.text = scratch_name;
+            scratch.kind = ASM_OPERAND_REGISTER;
+            if (!ae_rv64_emit_mov(out, &scratch, &source)) {
+                ae_set_error("the riscv64 backend cannot use '%s' as a floating-point operand",
+                             operand->text ? operand->text : "?");
+                return false;
+            }
+            reg = "t6";
+        }
+    } else if (operand) {
+        if (operand->kind != ASM_OPERAND_REGISTER) {
+            ae_set_error("the riscv64 backend needs a register for the result of a floating-point operation, not '%s'",
+                         operand->text ? operand->text : "?");
+            return false;
+        }
+        reg = operand->text;
+    }
+
+    switch (op) {
+    case AE_FP_LOAD:    return ae_emit_line(out, "    fmv.d.x %s, %s\n", fp, reg);
+    case AE_FP_CONV_S:  return ae_emit_line(out, "    fcvt.d.l %s, %s\n", fp, reg);
+    case AE_FP_CONV_U:  return ae_emit_line(out, "    fcvt.d.lu %s, %s\n", fp, reg);
+    case AE_FP_ADD:     return ae_emit_line(out, "    fadd.d ft0, ft0, ft1\n");
+    case AE_FP_SUB:     return ae_emit_line(out, "    fsub.d ft0, ft0, ft1\n");
+    case AE_FP_MUL:     return ae_emit_line(out, "    fmul.d ft0, ft0, ft1\n");
+    case AE_FP_DIV:     return ae_emit_line(out, "    fdiv.d ft0, ft0, ft1\n");
+    case AE_FP_NEG:     return ae_emit_line(out, "    fneg.d ft0, ft0\n");
+    case AE_FP_ROUND32: return ae_emit_line(out, "    fcvt.s.d ft0, ft0\n    fcvt.d.s ft0, ft0\n");
+    case AE_FP_STORE:   return ae_emit_line(out, "    fmv.x.d %s, ft0\n", reg);
+    case AE_FP_EQ:      return ae_emit_line(out, "    feq.d %s, ft0, ft1\n", reg);
+    case AE_FP_NE:      return ae_emit_line(out, "    feq.d %s, ft0, ft1\n    xori %s, %s, 1\n", reg, reg, reg);
+    case AE_FP_LT:      return ae_emit_line(out, "    flt.d %s, ft0, ft1\n", reg);
+    case AE_FP_LE:      return ae_emit_line(out, "    fle.d %s, ft0, ft1\n", reg);
+    case AE_FP_GT:      return ae_emit_line(out, "    flt.d %s, ft1, ft0\n", reg);
+    case AE_FP_GE:      return ae_emit_line(out, "    fle.d %s, ft1, ft0\n", reg);
+    case AE_FP_TOINT_S:
+    case AE_FP_TOINT_U: {
+        /* fcvt saturates at the ends of the range, which is the language's
+         * rule, but turns NaN into the largest value: the rule is 0. feq of
+         * a value with itself is 0 only for NaN, which makes the mask. */
+        const char *mask = strcmp(reg, "t6") == 0 ? "t5" : "t6";
+
+        return ae_emit_line(out,
+                            "    feq.d %s, ft0, ft0\n"
+                            "    %s %s, ft0, rtz\n"
+                            "    neg %s, %s\n"
+                            "    and %s, %s, %s\n",
+                            mask,
+                            op == AE_FP_TOINT_S ? "fcvt.l.d" : "fcvt.lu.d", reg,
+                            mask, mask,
+                            reg, reg, mask);
+    }
+    }
+    return false;
 }

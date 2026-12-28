@@ -35,30 +35,6 @@ void hr_set_error(HirBuildContext *context,
     va_end(args);
 }
 
-bool hr_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size) {
-    void *resized;
-    size_t new_capacity;
-
-    if (*capacity >= needed) {
-        return true;
-    }
-
-    new_capacity = (*capacity == 0) ? 4 : *capacity;
-    while (new_capacity < needed) {
-        new_capacity *= 2;
-    }
-
-    resized = realloc(*items, new_capacity * item_size);
-    if (!resized) {
-        return false;
-    }
-
-    *items = resized;
-    *capacity = new_capacity;
-    return true;
-}
-
 char *hr_qualified_name_to_string(const AstQualifiedName *name) {
     size_t i;
     size_t length = 0;
@@ -99,7 +75,7 @@ bool hr_append_named_symbol(HirNamedSymbol **items,
                             size_t *count,
                             size_t *capacity,
                             HirNamedSymbol symbol) {
-    if (!hr_reserve_items((void **)items, capacity, *count + 1, sizeof(**items))) {
+    if (!calynda_reserve_items((void **)items, capacity, *count + 1, sizeof(**items))) {
         return false;
     }
 
@@ -108,7 +84,7 @@ bool hr_append_named_symbol(HirNamedSymbol **items,
 }
 
 bool hr_append_top_level_decl(HirProgram *program, HirTopLevelDecl *decl) {
-    if (!hr_reserve_items((void **)&program->top_level_decls,
+    if (!calynda_reserve_items((void **)&program->top_level_decls,
                           &program->top_level_capacity,
                           program->top_level_count + 1,
                           sizeof(*program->top_level_decls))) {
@@ -120,7 +96,7 @@ bool hr_append_top_level_decl(HirProgram *program, HirTopLevelDecl *decl) {
 }
 
 bool hr_append_parameter(HirParameterList *list, HirParameter parameter) {
-    if (!hr_reserve_items((void **)&list->items,
+    if (!calynda_reserve_items((void **)&list->items,
                           &list->capacity,
                           list->count + 1,
                           sizeof(*list->items))) {
@@ -132,7 +108,7 @@ bool hr_append_parameter(HirParameterList *list, HirParameter parameter) {
 }
 
 bool hr_append_template_part(HirTemplatePartList *list, HirTemplatePart part) {
-    if (!hr_reserve_items((void **)&list->items,
+    if (!calynda_reserve_items((void **)&list->items,
                           &list->capacity,
                           list->count + 1,
                           sizeof(*list->items))) {
@@ -144,7 +120,7 @@ bool hr_append_template_part(HirTemplatePartList *list, HirTemplatePart part) {
 }
 
 bool hr_append_argument(HirCallExpression *call, HirExpression *argument) {
-    if (!hr_reserve_items((void **)&call->arguments,
+    if (!calynda_reserve_items((void **)&call->arguments,
                           &call->argument_capacity,
                           call->argument_count + 1,
                           sizeof(*call->arguments))) {
@@ -157,7 +133,7 @@ bool hr_append_argument(HirCallExpression *call, HirExpression *argument) {
 
 bool hr_append_array_element(HirArrayLiteralExpression *array_literal,
                              HirExpression *element) {
-    if (!hr_reserve_items((void **)&array_literal->elements,
+    if (!calynda_reserve_items((void **)&array_literal->elements,
                           &array_literal->element_capacity,
                           array_literal->element_count + 1,
                           sizeof(*array_literal->elements))) {
@@ -169,7 +145,7 @@ bool hr_append_array_element(HirArrayLiteralExpression *array_literal,
 }
 
 bool hr_append_statement(HirBlock *block, HirStatement *statement) {
-    if (!hr_reserve_items((void **)&block->statements,
+    if (!calynda_reserve_items((void **)&block->statements,
                           &block->statement_capacity,
                           block->statement_count + 1,
                           sizeof(*block->statements))) {
@@ -204,21 +180,7 @@ CheckedType hr_checked_type_from_resolved_type(ResolvedType type) {
 }
 
 size_t hr_primitive_byte_size(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:  case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_BYTE: case AST_PRIMITIVE_SBYTE:
-    case AST_PRIMITIVE_BOOL: case AST_PRIMITIVE_CHAR:
-        return 1;
-    case AST_PRIMITIVE_INT16: case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_SHORT:
-        return 2;
-    case AST_PRIMITIVE_INT32:  case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_INT:    case AST_PRIMITIVE_UINT:
-    case AST_PRIMITIVE_FLOAT32: case AST_PRIMITIVE_FLOAT:
-        return 4;
-    default:
-        return 8;
-    }
+    return ast_primitive_memory_bytes(primitive);
 }
 
 CheckedType hr_checked_type_void_value(void) {
@@ -236,4 +198,22 @@ size_t hr_layout_byte_size(const SymbolTable *symbols, const char *name) {
     size_t total = 0;
     size_t i;
 
-#include "hir_helpers_p2.inc"
+    if (!symbols || !name) {
+        return 0;
+    }
+    root = symbol_table_root_scope(symbols);
+    sym = scope_lookup_local(root, name);
+    if (!sym || sym->kind != SYMBOL_KIND_LAYOUT || !sym->declaration) {
+        return 0;
+    }
+    layout = (const AstLayoutDecl *)sym->declaration;
+    for (i = 0; i < layout->field_count; i++) {
+        const AstType *ft = &layout->fields[i].field_type;
+        if (ft->kind == AST_TYPE_PRIMITIVE) {
+            total += hr_primitive_byte_size(ft->primitive);
+        } else {
+            total += 8; /* fallback word size for non-primitive field types */
+        }
+    }
+    return total;
+}

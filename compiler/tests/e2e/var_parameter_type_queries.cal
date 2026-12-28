@@ -1,0 +1,7 @@
+// expect-stdout: int string bool other
+import io.stdlib;
+string kind = (var x) -> isint(x) ? "int" : isstring(x) ? "string" : isbool(x) ? "bool" : "other";
+start -> {
+    stdlib.print(`${kind(1)} ${kind("s")} ${kind(true)} ${kind([1])}`);
+    return 0;
+};

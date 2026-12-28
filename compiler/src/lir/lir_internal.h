@@ -2,6 +2,7 @@
 #define LIR_INTERNAL_H
 
 #include "lir.h"
+#include "support.h"
 
 typedef struct {
     LirProgram      *program;
@@ -9,7 +10,6 @@ typedef struct {
 } LirBuildContext;
 
 /* lir_memory.c */
-bool lr_reserve_items(void **items, size_t *capacity, size_t needed, size_t item_size);
 void lr_operand_free(LirOperand *operand);
 void lr_template_part_free(LirTemplatePart *part);
 void lr_instruction_free(LirInstruction *instruction);

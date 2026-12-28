@@ -9,18 +9,21 @@ bool ae_emit_machine_instruction(AsmEmitContext *context,
                                      size_t unit_index,
                                      size_t block_index,
                                      size_t instruction_index,
-                                     const char *instruction_text) {
-    char *space;
-    char *mnemonic = NULL;
-    char *operand_text = NULL;
-    char *left_text = NULL;
-    char *right_text = NULL;
+                                     const MachineInstruction *instruction) {
+    const char *instruction_text = instruction->text;
+    MachineOpcode opcode = instruction->opcode;
+    const char *mnemonic = machine_opcode_name(opcode);
     AsmOperand left;
     AsmOperand right;
     bool ok = false;
     const char *lea_source;
 
+    if (!ae_check_opcode_role("x86_64", ae_x86_64_opcode_role(opcode), instruction)) {
+        return false;
+    }
     (void)unit_index;
+    (void)block_index;
+    (void)instruction_index;
 
     memset(&left, 0, sizeof(left));
     memset(&right, 0, sizeof(right));
@@ -92,141 +95,125 @@ bool ae_emit_machine_instruction(AsmEmitContext *context,
         return ae_emit_line(out, "    cqo\n");
     }
 
-    space = strchr(instruction_text, ' ');
-    if (!space) {
-        return false;
-    }
-    mnemonic = ae_copy_text_n(instruction_text, (size_t)(space - instruction_text));
-    operand_text = ae_trim_copy(space + 1);
-    if (!mnemonic || !operand_text) {
-        free(mnemonic);
-        free(operand_text);
-        return false;
-    }
+    if (ae_starts_with(instruction_text, "fp.")) {
+        AeFloatOp float_op;
+        int float_register;
+        const char *float_operand_text;
+        bool float_ok;
 
-    if (strcmp(mnemonic, "call") == 0 || strcmp(mnemonic, "jmp") == 0 || strcmp(mnemonic, "jne") == 0) {
-        if (!ae_translate_operand(context,
-                               unit,
-                               layout,
-                               block_index,
-                               instruction_index,
-                               operand_text,
-                               false,
-                               &left)) {
-            free(mnemonic);
-            free(operand_text);
+        if (!ae_parse_float_instruction(instruction_text, &float_op, &float_register,
+                                        &float_operand_text)) {
             return false;
         }
-        if (strcmp(mnemonic, "call") == 0) {
-            bool ok = ae_emit_line(out, "    call %s\n", left.text);
-
-            ae_free_operand(&left);
-            free(mnemonic);
-            free(operand_text);
-            return ok;
+        if (float_operand_text &&
+            !ae_translate_machine_operand(context, unit, layout, &instruction->operands[0],
+                                          float_op == AE_FP_STORE || float_op >= AE_FP_EQ,
+                                          &left)) {
+            return false;
         }
-        {
-            bool ok = ae_emit_line(out, "    %s %s\n", mnemonic, left.text);
-
-            ae_free_operand(&left);
-            free(mnemonic);
-            free(operand_text);
-            return ok;
-        }
+        float_ok = ae_emit_float_instruction(context, out, float_op, float_register,
+                                             float_operand_text ? &left : NULL);
+        ae_free_operand(&left);
+        return float_ok;
     }
 
-    if (!strchr(operand_text, ',')) {
-        if (!ae_translate_operand(context,
-                               unit,
-                               layout,
-                               block_index,
-                               instruction_index,
-                               operand_text,
-                               true,
-                               &left)) {
-            free(mnemonic);
-            free(operand_text);
+    if (instruction->operand_count == 0 || instruction->operand_count > 2) {
+        ae_set_error("the x86_64 backend has no encoding for instruction '%s'", instruction_text);
+        return false;
+    }
+
+    if (opcode == MACHINE_OP_CALL || opcode == MACHINE_OP_JMP || opcode == MACHINE_OP_JNE) {
+        if (!ae_translate_machine_operand(context, unit, layout, &instruction->operands[0],
+                                          false, &left)) {
             return false;
+        }
+        ok = ae_emit_line(out, "    %s %s\n", mnemonic, left.text);
+        goto done;
+    }
+
+    if (instruction->operand_count == 1) {
+        bool extend_signed = false;
+        int extend_bits = 0;
+
+        if (!ae_translate_machine_operand(context, unit, layout, &instruction->operands[0],
+                                          true, &left)) {
+            return false;
+        }
+        if (ae_parse_extend_mnemonic(mnemonic, &extend_signed, &extend_bits)) {
+            char narrow[8];
+            char dword[8];
+
+            if (left.kind != ASM_OPERAND_REGISTER ||
+                !ae_x86_subregister(left.text, extend_bits, narrow, sizeof(narrow)) ||
+                !ae_x86_subregister(left.text, 32, dword, sizeof(dword))) {
+                ae_set_error("the x86_64 backend can only wrap an integer held in a register (in '%s')",
+                             instruction_text);
+            } else if (extend_signed) {
+                ok = ae_emit_line(out, "    %s %s, %s\n",
+                                  extend_bits == 32 ? "movsxd" : "movsx",
+                                  left.text, narrow);
+            } else if (extend_bits == 32) {
+                /* Writing a 32-bit register clears the upper half. */
+                ok = ae_emit_line(out, "    mov %s, %s\n", dword, dword);
+            } else {
+                ok = ae_emit_line(out, "    movzx %s, %s\n", dword, narrow);
+            }
+            goto done;
+        }
+        if (opcode == MACHINE_OP_DIVCHECK) {
+            size_t label_id = context->next_label_id++;
+
+            if (left.kind == ASM_OPERAND_REGISTER) {
+                ok = ae_emit_line(out, "    test %s, %s\n", left.text, left.text);
+            } else {
+                ok = ae_emit_line(out, "    mov rcx, ") &&
+                     ae_write_operand(out, &left) &&
+                     ae_emit_line(out, "\n    test rcx, rcx\n");
+            }
+            /* The handler does not return, so the stack can simply be
+             * realigned for the call. */
+            ok = ok &&
+                 ae_emit_line(out, "    jne .Lcalynda_divok_%zu\n", label_id) &&
+                 ae_emit_line(out, "    and rsp, -16\n") &&
+                 ae_emit_line(out, "    call __calynda_rt_division_by_zero\n") &&
+                 ae_emit_line(out, ".Lcalynda_divok_%zu:\n", label_id);
+            goto done;
         }
         if (ae_starts_with(mnemonic, "set")) {
-            bool ok = ae_emit_setcc(out, mnemonic, &left);
-            ae_free_operand(&left);
-            free(mnemonic);
-            free(operand_text);
-            return ok;
+            ok = ae_emit_setcc(out, mnemonic, &left);
+            goto done;
         }
-        if (strcmp(mnemonic, "push") == 0 || strcmp(mnemonic, "pop") == 0 ||
-            strcmp(mnemonic, "neg") == 0 || strcmp(mnemonic, "not") == 0) {
-            bool ok = ae_emit_line(out, "    %s %s\n", mnemonic, left.text);
-            ae_free_operand(&left);
-            free(mnemonic);
-            free(operand_text);
-            return ok;
+        if (opcode == MACHINE_OP_PUSH || opcode == MACHINE_OP_POP ||
+            opcode == MACHINE_OP_NEG || opcode == MACHINE_OP_NOT) {
+            ok = ae_emit_line(out, "    %s %s\n", mnemonic, left.text);
+            goto done;
         }
-        if (strcmp(mnemonic, "div") == 0 || strcmp(mnemonic, "idiv") == 0) {
-            bool ok = ae_emit_div(out, mnemonic, &left);
-            ae_free_operand(&left);
-            free(mnemonic);
-            free(operand_text);
-            return ok;
+        if (opcode == MACHINE_OP_DIV || opcode == MACHINE_OP_IDIV) {
+            ok = ae_emit_div(out, mnemonic, &left, context->next_label_id++);
+            goto done;
         }
-        ae_free_operand(&left);
-        free(mnemonic);
-        free(operand_text);
-        return false;
+        ae_set_error("the x86_64 backend has no encoding for instruction '%s'", instruction_text);
+        goto done;
     }
 
-    if (!ae_split_binary_operands(operand_text, &left_text, &right_text) ||
-        !ae_translate_operand(context,
-                           unit,
-                           layout,
-                           block_index,
-                           instruction_index,
-                           left_text,
-                           true,
-                           &left) ||
-        !ae_translate_operand(context,
-                           unit,
-                           layout,
-                           block_index,
-                           instruction_index,
-                           right_text,
-                           false,
-                           &right)) {
-        free(mnemonic);
-        free(operand_text);
-        free(left_text);
-        free(right_text);
-        ae_free_operand(&left);
-        ae_free_operand(&right);
-        return false;
+    if (!ae_translate_machine_operand(context, unit, layout, &instruction->operands[0],
+                                      true, &left) ||
+        !ae_translate_machine_operand(context, unit, layout, &instruction->operands[1],
+                                      false, &right)) {
+        goto done;
     }
-    free(operand_text);
-    free(left_text);
-    free(right_text);
 
-    if (strcmp(mnemonic, "lea") == 0) {
+    if (opcode == MACHINE_OP_LEA) {
         lea_source = ae_starts_with(right.text, "QWORD PTR ") ? right.text + strlen("QWORD PTR ") : right.text;
         ok = ae_emit_line(out, "    lea %s, %s\n", left.text, lea_source);
-        ae_free_operand(&left);
-        ae_free_operand(&right);
-        free(mnemonic);
-        return ok;
-    }
-    if (strcmp(mnemonic, "shl") == 0 || strcmp(mnemonic, "shr") == 0 || strcmp(mnemonic, "sar") == 0) {
-        bool ok = ae_emit_shift(out, mnemonic, &left, &right);
-        ae_free_operand(&left);
-        ae_free_operand(&right);
-        free(mnemonic);
-        return ok;
+    } else if (opcode == MACHINE_OP_SHL || opcode == MACHINE_OP_SHR || opcode == MACHINE_OP_SAR) {
+        ok = ae_emit_shift(out, mnemonic, &left, &right);
+    } else {
+        ok = ae_emit_two_operand(out, mnemonic, &left, &right);
     }
 
-    {
-        bool ok = ae_emit_two_operand(out, mnemonic, &left, &right);
-
-        ae_free_operand(&left);
-        ae_free_operand(&right);
-        free(mnemonic);
-        return ok;
-    }
+done:
+    ae_free_operand(&left);
+    ae_free_operand(&right);
+    return ok;
 }

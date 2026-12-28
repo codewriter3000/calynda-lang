@@ -2,6 +2,7 @@
 #define CALYNDA_MIR_H
 
 #include "mir_instr_types.h"
+#include "diagnostic.h"
 
 typedef enum {
     MIR_TERM_NONE = 0,
@@ -70,12 +71,7 @@ struct MirUnit {
     bool           is_nlr_block;
 };
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} MirBuildError;
+typedef CalyndaDiagnostic MirBuildError;
 
 typedef struct {
     MirUnit      *units;

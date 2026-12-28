@@ -148,16 +148,43 @@ void test_memory_op_keywords(void) {
     Tokenizer t;
     Token tok;
 
-    tokenizer_init(&t, "malloc calloc realloc free deref addr offset store stackalloc layout checked ptr mmio arr manual");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_MALLOC, tok.type, "malloc keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_CALLOC, tok.type, "calloc keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_REALLOC, tok.type, "realloc keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_FREE, tok.type, "free keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_DEREF, tok.type, "deref keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_ADDR, tok.type, "addr keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_OFFSET, tok.type, "offset keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_STORE, tok.type, "store keyword");
-    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_STACKALLOC, tok.type, "stackalloc keyword");
+    /* A memory operation's name is a keyword only where it is called. */
+    tokenizer_init(&t, "malloc( calloc ( realloc( free ( deref( addr ( offset( store ( cleanup( stackalloc (");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_MALLOC, tok.type, "malloc call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after malloc");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_CALLOC, tok.type, "calloc call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after calloc");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_REALLOC, tok.type, "realloc call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after realloc");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_FREE, tok.type, "free call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after free");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_DEREF, tok.type, "deref call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after deref");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_ADDR, tok.type, "addr call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after addr");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_OFFSET, tok.type, "offset call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after offset");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_STORE, tok.type, "store call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after store");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_CLEANUP, tok.type, "cleanup call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after cleanup");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_STACKALLOC, tok.type, "stackalloc call");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LPAREN, tok.type, "( after stackalloc");
+
+    /* Anywhere else it is an ordinary identifier. */
+    tokenizer_init(&t, "malloc calloc realloc free deref addr offset store cleanup stackalloc = x.store;");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "malloc name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "calloc name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "realloc name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "free name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "deref name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "addr name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "offset name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "store name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "cleanup name");
+    tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_IDENTIFIER, tok.type, "stackalloc name");
+
+    tokenizer_init(&t, "layout checked ptr mmio arr manual");
     tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_LAYOUT, tok.type, "layout keyword");
     tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_CHECKED, tok.type, "checked keyword");
     tok = tokenizer_next(&t); ASSERT_EQ_INT(TOK_PTR, tok.type, "ptr keyword");

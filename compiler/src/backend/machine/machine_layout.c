@@ -172,17 +172,65 @@ bool mc_format_vreg_operand(const TargetDescriptor *target,
 /* Normalize alias primitive types (int, long, etc.) to their canonical form
  * (int32, int64, etc.) so the asm emit backend recognises the literal tag. */
 static AstPrimitiveType mc_canonical_primitive(AstPrimitiveType p) {
-    switch (p) {
-    case AST_PRIMITIVE_BYTE:   return AST_PRIMITIVE_UINT8;
-    case AST_PRIMITIVE_SBYTE:  return AST_PRIMITIVE_INT8;
-    case AST_PRIMITIVE_SHORT:  return AST_PRIMITIVE_INT16;
-    case AST_PRIMITIVE_INT:    return AST_PRIMITIVE_INT32;
-    case AST_PRIMITIVE_UINT:   return AST_PRIMITIVE_UINT32;
-    case AST_PRIMITIVE_LONG:   return AST_PRIMITIVE_INT64;
-    case AST_PRIMITIVE_ULONG:  return AST_PRIMITIVE_UINT64;
-    case AST_PRIMITIVE_FLOAT:  return AST_PRIMITIVE_FLOAT32;
-    case AST_PRIMITIVE_DOUBLE: return AST_PRIMITIVE_FLOAT64;
-    default:                   return p;
+    return p;
+}
+
+/* Decodes the source text of a char literal ('x', '\n', '\u0041') to its
+ * code point. Returns false if the text is not a char literal. */
+bool mc_decode_char_literal(const char *text, unsigned long *code_point) {
+    const unsigned char *cursor = (const unsigned char *)text;
+
+    if (!cursor || cursor[0] != '\'' || cursor[1] == '\0') {
+        return false;
+    }
+    cursor++;
+    if (*cursor != '\\') {
+        *code_point = *cursor;
+        return true;
+    }
+    cursor++;
+    switch (*cursor) {
+    case 'n':  *code_point = '\n'; return true;
+    case 't':  *code_point = '\t'; return true;
+    case 'r':  *code_point = '\r'; return true;
+    case '0':  *code_point = 0;    return true;
+    case 'u':
+        *code_point = strtoul((const char *)cursor + 1, NULL, 16);
+        return true;
+    case '\0':
+        return false;
+    default:
+        /* \\ \' \" \` \$ stand for themselves. */
+        *code_point = *cursor;
+        return true;
+    }
+}
+
+/* Integer literals may be written in hex, binary or octal, with '_'
+ * separators; assemblers do not agree on those forms, so emit decimal. */
+static char *mc_decimal_integer_text(const char *text) {
+    unsigned long long value;
+
+    if (!ast_parse_integer_literal(text, &value)) {
+        return ast_copy_text(text ? text : "0");
+    }
+    return mc_copy_format("%llu", value);
+}
+
+static bool mc_primitive_is_integer(AstPrimitiveType primitive) {
+    switch (primitive) {
+    case AST_PRIMITIVE_INT8:
+    case AST_PRIMITIVE_INT16:
+    case AST_PRIMITIVE_INT32:
+    case AST_PRIMITIVE_INT64:
+    case AST_PRIMITIVE_UINT8:
+    case AST_PRIMITIVE_UINT16:
+    case AST_PRIMITIVE_UINT32:
+    case AST_PRIMITIVE_UINT64:
+    case AST_PRIMITIVE_CHAR:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -209,11 +257,71 @@ bool mc_format_literal_operand(LirOperand operand, char **text) {
         if (!checked_type_to_string(canonical_type, type_name, sizeof(type_name))) {
             return false;
         }
-        *text = mc_copy_format("%s(%s)", type_name, operand.as.literal.text ? operand.as.literal.text : "\"\"");
-        if (operand.as.literal.kind == AST_LITERAL_INTEGER || operand.as.literal.kind == AST_LITERAL_FLOAT) {
-            free(*text);
-            *text = mc_copy_format("%s(%s)", type_name, operand.as.literal.text ? operand.as.literal.text : "0");
+        if (operand.as.literal.kind == AST_LITERAL_CHAR) {
+            unsigned long code_point;
+
+            /* A char is a number at run time: emit its code point. */
+            if (mc_decode_char_literal(operand.as.literal.text, &code_point)) {
+                *text = mc_copy_format("int64(%lu)", code_point);
+                return *text != NULL;
+            }
         }
+        if (operand.as.literal.kind == AST_LITERAL_FLOAT) {
+            /* A float is carried as the bit pattern of a double. */
+            const char *source = operand.as.literal.text ? operand.as.literal.text : "0";
+            char digits[128];
+            size_t length = 0;
+            double value;
+            long long bits;
+
+            for (; *source && length + 1 < sizeof(digits); source++) {
+                if (*source != '_') {
+                    digits[length++] = *source;
+                }
+            }
+            digits[length] = '\0';
+            value = strtod(digits, NULL);
+            if (canonical_type.kind == CHECKED_TYPE_VALUE &&
+                canonical_type.primitive == AST_PRIMITIVE_FLOAT32) {
+                value = (double)(float)value;
+            }
+            memcpy(&bits, &value, sizeof(bits));
+            *text = mc_copy_format("int64(%lld)", bits);
+            return *text != NULL;
+        }
+        if (operand.as.literal.kind == AST_LITERAL_INTEGER) {
+            char *decimal = mc_decimal_integer_text(operand.as.literal.text);
+            bool is_other_integer_width =
+                canonical_type.kind == CHECKED_TYPE_VALUE &&
+                canonical_type.array_depth == 0 &&
+                mc_primitive_is_integer(canonical_type.primitive) &&
+                canonical_type.primitive != AST_PRIMITIVE_INT32 &&
+                canonical_type.primitive != AST_PRIMITIVE_INT64;
+
+            if (!decimal) {
+                return false;
+            }
+            if (canonical_type.kind == CHECKED_TYPE_VALUE && canonical_type.array_depth == 0 &&
+                ast_primitive_is_float(canonical_type.primitive)) {
+                /* An integer literal already typed as a float, such as the
+                 * 1 that ++ adds: emit the bits of that float. */
+                double value = strtod(decimal, NULL);
+                long long bits;
+
+                memcpy(&bits, &value, sizeof(bits));
+                free(decimal);
+                *text = mc_copy_format("int64(%lld)", bits);
+                return *text != NULL;
+            }
+            /* Every integer width is one machine word; the emitters only
+             * need to know it is an integer immediate. */
+            *text = mc_copy_format("%s(%s)",
+                                   is_other_integer_width ? "int64" : type_name,
+                                   decimal);
+            free(decimal);
+            return *text != NULL;
+        }
+        *text = mc_copy_format("%s(%s)", type_name, operand.as.literal.text ? operand.as.literal.text : "\"\"");
         return *text != NULL;
     }
 }

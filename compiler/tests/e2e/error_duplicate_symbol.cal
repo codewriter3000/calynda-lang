@@ -1,0 +1,6 @@
+// expect-error: Duplicate symbol
+start -> {
+    int32 x = 1;
+    int32 x = 2;
+    return x;
+};

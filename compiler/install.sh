@@ -4,13 +4,19 @@ set -eu
 
 usage() {
     cat <<'EOF'
-Usage: ./install.sh [--prefix DIR] [--bin-dir DIR] [--lib-dir DIR] [--help]
+Usage: ./install.sh [--prefix DIR] [--bin-dir DIR] [--lib-dir DIR] [--no-build] [--help]
 
-Builds Calynda and installs:
+Installs Calynda:
   - a launcher at <bin-dir>/calynda
   - the real CLI binary at <lib-dir>/calynda/calynda
-    - the hosted runtime archive at <lib-dir>/calynda/calynda_runtime.a
-    - the boot runtime archive at <lib-dir>/calynda/calynda_runtime_boot.a
+  - the runtime archives the compiler links programs against, beside it:
+      calynda_runtime_ms.a    hosted, mark-and-sweep GC (default)
+      calynda_runtime.a       hosted, legacy GC (--gc legacy)
+      calynda_runtime_boot.a  freestanding (boot programs)
+    plus the aarch64 / riscv64 archives when they are present
+
+Run from a source checkout, this builds the compiler first (needs make and
+gcc). Run from a release bundle, or with --no-build, it only copies files.
 
 Defaults:
   - root:    prefix=/usr/local
@@ -38,6 +44,7 @@ require_command() {
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 
 PREFIX_SET=0
+NO_BUILD=0
 BIN_DIR_SET=0
 LIB_DIR_SET=0
 
@@ -98,6 +105,10 @@ while [ "$#" -gt 0 ]; do
             LIB_DIR_SET=1
             shift 2
             ;;
+        --no-build)
+            NO_BUILD=1
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -110,51 +121,49 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-require_command make
 require_command install
-require_command gcc
 
-BUILD_DIR=$SCRIPT_DIR/build
-SOURCE_BIN=$BUILD_DIR/calynda
-SOURCE_RUNTIME=$BUILD_DIR/calynda_runtime.a
-SOURCE_RUNTIME_MS=$BUILD_DIR/calynda_runtime_ms.a
-SOURCE_BOOT_RUNTIME=$BUILD_DIR/calynda_runtime_boot.a
+# A source checkout has a Makefile and builds into build/. A release bundle
+# has the binary and archives right beside this script.
+if [ -f "$SCRIPT_DIR/Makefile" ]; then
+    SOURCE_DIR=$SCRIPT_DIR/build
+    if [ "$NO_BUILD" -eq 0 ]; then
+        require_command make
+        require_command gcc
+        printf '==> Building Calynda\n'
+        make -C "$SCRIPT_DIR" calynda >/dev/null
+    fi
+else
+    SOURCE_DIR=$SCRIPT_DIR
+fi
+
+if ! command -v gcc >/dev/null 2>&1; then
+    printf 'warning: gcc not found; calynda needs it to assemble and link programs\n' >&2
+fi
+
 INSTALL_ROOT=$LIB_DIR/calynda
 INSTALL_BIN=$INSTALL_ROOT/calynda
-INSTALL_RUNTIME=$INSTALL_ROOT/calynda_runtime.a
-INSTALL_RUNTIME_MS=$INSTALL_ROOT/calynda_runtime_ms.a
-INSTALL_BOOT_RUNTIME=$INSTALL_ROOT/calynda_runtime_boot.a
 LAUNCHER_PATH=$BIN_DIR/calynda
+REQUIRED_FILES="calynda calynda_runtime_ms.a calynda_runtime.a calynda_runtime_boot.a"
+OPTIONAL_ARCHIVES="calynda_runtime_ms_aarch64.a calynda_runtime_aarch64.a calynda_runtime_boot_aarch64.a calynda_runtime_ms_riscv64.a calynda_runtime_riscv64.a calynda_runtime_boot_riscv64.a"
 
-printf '==> Building Calynda\n'
-make -C "$SCRIPT_DIR" calynda >/dev/null
-
-if [ ! -f "$SOURCE_BIN" ]; then
-    printf 'error: build did not produce %s\n' "$SOURCE_BIN" >&2
-    exit 1
-fi
-
-if [ ! -f "$SOURCE_RUNTIME" ]; then
-    printf 'error: build did not produce %s\n' "$SOURCE_RUNTIME" >&2
-    exit 1
-fi
-
-if [ ! -f "$SOURCE_RUNTIME_MS" ]; then
-    printf 'error: build did not produce %s\n' "$SOURCE_RUNTIME_MS" >&2
-    exit 1
-fi
-
-if [ ! -f "$SOURCE_BOOT_RUNTIME" ]; then
-    printf 'error: build did not produce %s\n' "$SOURCE_BOOT_RUNTIME" >&2
-    exit 1
-fi
+for name in $REQUIRED_FILES; do
+    if [ ! -f "$SOURCE_DIR/$name" ]; then
+        printf 'error: %s is missing from %s\n' "$name" "$SOURCE_DIR" >&2
+        exit 1
+    fi
+done
 
 printf '==> Installing files\n'
 install -d "$BIN_DIR" "$INSTALL_ROOT"
-install -m 755 "$SOURCE_BIN" "$INSTALL_BIN"
-install -m 644 "$SOURCE_RUNTIME" "$INSTALL_RUNTIME"
-install -m 644 "$SOURCE_RUNTIME_MS" "$INSTALL_RUNTIME_MS"
-install -m 644 "$SOURCE_BOOT_RUNTIME" "$INSTALL_BOOT_RUNTIME"
+install -m 755 "$SOURCE_DIR/calynda" "$INSTALL_BIN"
+INSTALLED_ARCHIVES=
+for name in $REQUIRED_FILES $OPTIONAL_ARCHIVES; do
+    [ "$name" = calynda ] && continue
+    [ -f "$SOURCE_DIR/$name" ] || continue
+    install -m 644 "$SOURCE_DIR/$name" "$INSTALL_ROOT/$name"
+    INSTALLED_ARCHIVES="$INSTALLED_ARCHIVES $name"
+done
 
 cat > "$LAUNCHER_PATH" <<EOF
 #!/usr/bin/env sh
@@ -165,9 +174,9 @@ chmod 755 "$LAUNCHER_PATH"
 printf '\nInstalled Calynda:\n'
 printf '  launcher: %s\n' "$LAUNCHER_PATH"
 printf '  binary:   %s\n' "$INSTALL_BIN"
-printf '  runtime:  %s\n' "$INSTALL_RUNTIME"
-printf '  gc-ms rt: %s\n' "$INSTALL_RUNTIME_MS"
-printf '  boot rt:  %s\n' "$INSTALL_BOOT_RUNTIME"
+for name in $INSTALLED_ARCHIVES; do
+    printf '  runtime:  %s\n' "$INSTALL_ROOT/$name"
+done
 
 case ":${PATH}:" in
     *":$BIN_DIR:"*)

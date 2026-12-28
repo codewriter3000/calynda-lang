@@ -1,0 +1,7 @@
+// expect-error: requires an explicit cast on an untyped value
+import io.stdlib;
+int32 bump = (var x) -> x + 1;
+start -> {
+    stdlib.print(bump(1));
+    return 0;
+};

@@ -1,0 +1,37 @@
+// A value passed through an untyped (`var`) parameter keeps its type.
+// expect-stdout: int32:42
+// expect-stdout: string:text
+// expect-stdout: bool:true
+// expect-stdout: char:c
+// expect-stdout: int32[]:[1, 2]
+// expect-stdout: uint64:18446744073709551615
+// expect-stdout: 64
+// expect-stdout: true false true false
+// expect-stdout: 17
+// expect-stdout: int32 string bool char 8 16
+// expect-stdout: 8 [8, s, false, z, true] bool
+// expect-stdout: int32:64
+import io.stdlib;
+string describe = (var x) -> `${typeof(x)}:${x}`;
+int32 twice = (var f, int32 x) -> f(f(x));
+bool same = (var a, var b) -> issametype(a, b);
+int32 unwrap = (var x) -> x;
+var passthrough = (var x) -> x;
+start -> {
+    stdlib.print(describe(42));
+    stdlib.print(describe("text"));
+    stdlib.print(describe(true));
+    stdlib.print(describe('c'));
+    stdlib.print(describe([1, 2]));
+    stdlib.print(describe(18446744073709551615));
+    stdlib.print(twice((int32 n) -> n * 8, 1));
+    stdlib.print(`${same(1, 2)} ${same(1, "a")} ${same("a", "b")} ${same(true, 1)}`);
+    stdlib.print(unwrap(16) + 1);
+    arr<?> mixed = [8, "s", false, 'z'];
+    stdlib.print(`${typeof(mixed[0])} ${typeof(mixed[1])} ${typeof(mixed[2])} ${typeof(mixed[3])} ${mixed[0]} ${int32(mixed[0]) + 8}`);
+    int32 first = mixed[0];
+    arr<?> grown = mixed + true;
+    stdlib.print(`${first} ${grown} ${typeof(grown[4])}`);
+    stdlib.print(describe(passthrough(64)));
+    return 0;
+};

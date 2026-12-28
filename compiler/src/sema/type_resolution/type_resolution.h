@@ -5,12 +5,14 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "diagnostic.h"
 
 typedef enum {
     RESOLVED_TYPE_INVALID = 0,
     RESOLVED_TYPE_VOID,
     RESOLVED_TYPE_VALUE,
-    RESOLVED_TYPE_NAMED
+    RESOLVED_TYPE_NAMED,
+    RESOLVED_TYPE_FUNCTION
 } ResolvedTypeKind;
 
 typedef struct {
@@ -25,6 +27,7 @@ typedef struct {
     const ArrayExtent *array_extents;
     const char      *name;             /* for RESOLVED_TYPE_NAMED */
     size_t           generic_arg_count; /* for RESOLVED_TYPE_NAMED */
+    const AstType   *function_type;     /* for RESOLVED_TYPE_FUNCTION: its parameters and return type */
 } ResolvedType;
 
 typedef struct {
@@ -37,12 +40,7 @@ typedef struct {
     ResolvedType         target_type;
 } ResolvedCastTypeEntry;
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} TypeResolutionError;
+typedef CalyndaDiagnostic TypeResolutionError;
 
 typedef struct {
     const char               *name;

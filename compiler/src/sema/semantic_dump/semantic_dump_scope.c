@@ -70,25 +70,25 @@ bool sd_dump_package(SemanticDumpBuilder *builder,
     }
 
     if (!table || !table->program || !table->program->has_package) {
-        if (!sd_builder_append(builder, "Package: <none>")) {
+        if (!calynda_text_append(builder, "Package: <none>")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
     package_symbol = symbol_table_get_package(table);
-    if (!sd_builder_append(builder, "Package: ")) {
+    if (!calynda_text_append(builder, "Package: ")) {
         return false;
     }
 
     if (!package_symbol) {
-        if (!sd_builder_append(builder, "<missing>")) {
+        if (!calynda_text_append(builder, "<missing>")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
-    if (!sd_builder_appendf(builder,
+    if (!calynda_text_appendf(builder,
                             "name=%s qualified=%s type=",
                             package_symbol->name ? package_symbol->name : "<anonymous>",
                             package_symbol->qualified_name ? package_symbol->qualified_name : "")) {
@@ -98,7 +98,7 @@ bool sd_dump_package(SemanticDumpBuilder *builder,
         return false;
     }
     if (sd_source_span_is_valid(package_symbol->declaration_span)) {
-        if (!sd_builder_append(builder, " span=")) {
+        if (!calynda_text_append(builder, " span=")) {
             return false;
         }
         if (!sd_builder_append_span(builder, package_symbol->declaration_span)) {
@@ -117,13 +117,13 @@ bool sd_dump_imports(SemanticDumpBuilder *builder,
 
     if (!table || table->import_count == 0) {
         if (!sd_builder_start_line(builder, indent) ||
-            !sd_builder_append(builder, "Imports: []")) {
+            !calynda_text_append(builder, "Imports: []")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
-    if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Imports:")) {
+    if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Imports:")) {
         return false;
     }
     if (!sd_builder_finish_line(builder)) {
@@ -133,10 +133,10 @@ bool sd_dump_imports(SemanticDumpBuilder *builder,
     for (i = 0; i < table->import_count; i++) {
         const Symbol *import_symbol = table->imports[i];
 
-        if (!sd_builder_start_line(builder, indent + 1) || !sd_builder_append(builder, "Import ")) {
+        if (!sd_builder_start_line(builder, indent + 1) || !calynda_text_append(builder, "Import ")) {
             return false;
         }
-        if (!sd_builder_appendf(builder,
+        if (!calynda_text_appendf(builder,
                                 "name=%s qualified=%s type=",
                                 import_symbol->name ? import_symbol->name : "<anonymous>",
                                 import_symbol->qualified_name ? import_symbol->qualified_name : "")) {
@@ -146,7 +146,7 @@ bool sd_dump_imports(SemanticDumpBuilder *builder,
             return false;
         }
         if (sd_source_span_is_valid(import_symbol->declaration_span)) {
-            if (!sd_builder_append(builder, " span=")) {
+            if (!calynda_text_append(builder, " span=")) {
                 return false;
             }
             if (!sd_builder_append_span(builder, import_symbol->declaration_span)) {
@@ -173,7 +173,7 @@ bool sd_dump_scope(SemanticDumpBuilder *builder,
     }
 
     if (!sd_builder_start_line(builder, indent) ||
-        !sd_builder_appendf(builder, "Scope kind=%s", sd_scope_kind_label(scope->kind))) {
+        !calynda_text_appendf(builder, "Scope kind=%s", sd_scope_kind_label(scope->kind))) {
         return false;
     }
 
@@ -181,7 +181,7 @@ bool sd_dump_scope(SemanticDumpBuilder *builder,
         const AstStartDecl *start_decl = scope->owner;
 
         if (sd_source_span_is_valid(start_decl->start_span)) {
-            if (!sd_builder_append(builder, " span=") ||
+            if (!calynda_text_append(builder, " span=") ||
                 !sd_builder_append_span(builder, start_decl->start_span)) {
                 return false;
             }
@@ -190,7 +190,7 @@ bool sd_dump_scope(SemanticDumpBuilder *builder,
         const AstExpression *expression = scope->owner;
 
         if (sd_source_span_is_valid(expression->source_span)) {
-            if (!sd_builder_append(builder, " span=") ||
+            if (!calynda_text_append(builder, " span=") ||
                 !sd_builder_append_span(builder, expression->source_span)) {
                 return false;
             }
@@ -198,7 +198,7 @@ bool sd_dump_scope(SemanticDumpBuilder *builder,
     } else if (scope->kind == SCOPE_KIND_BLOCK && scope->owner) {
         const AstBlock *block = scope->owner;
 
-        if (!sd_builder_appendf(builder, " statements=%zu", block->statement_count)) {
+        if (!calynda_text_appendf(builder, " statements=%zu", block->statement_count)) {
             return false;
         }
     }
@@ -216,14 +216,14 @@ bool sd_dump_scope(SemanticDumpBuilder *builder,
     /* Children */
     if (!scope->child_count) {
         if (!sd_builder_start_line(builder, indent + 1) ||
-            !sd_builder_append(builder, "Children: []")) {
+            !calynda_text_append(builder, "Children: []")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
     if (!sd_builder_start_line(builder, indent + 1) ||
-        !sd_builder_append(builder, "Children:")) {
+        !calynda_text_append(builder, "Children:")) {
         return false;
     }
     if (!sd_builder_finish_line(builder)) {

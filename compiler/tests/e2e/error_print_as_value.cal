@@ -1,0 +1,8 @@
+// expect-error: can only be called directly
+import io.stdlib;
+
+start -> {
+    var p = stdlib.print;
+    p(8);
+    return 0;
+};

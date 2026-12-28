@@ -8,18 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    char   *data;
-    size_t length;
-    size_t capacity;
-} SemanticDumpBuilder;
+#include "support.h"
+
+/* The text a dump is built in. */
+typedef CalyndaText SemanticDumpBuilder;
 
 /* Builder functions (semantic_dump_builder.c) */
-bool sd_builder_append_n(SemanticDumpBuilder *builder, const char *text, size_t length);
-bool sd_builder_append(SemanticDumpBuilder *builder, const char *text);
-bool sd_builder_append_char(SemanticDumpBuilder *builder, char value);
-bool sd_builder_appendf(SemanticDumpBuilder *builder, const char *format, ...);
-bool sd_builder_indent(SemanticDumpBuilder *builder, int indent);
 bool sd_builder_start_line(SemanticDumpBuilder *builder, int indent);
 bool sd_builder_finish_line(SemanticDumpBuilder *builder);
 const char *sd_primitive_type_name(AstPrimitiveType primitive);

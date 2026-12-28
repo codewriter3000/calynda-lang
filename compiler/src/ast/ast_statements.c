@@ -5,7 +5,7 @@ bool ast_parameter_list_append(AstParameterList *list, AstParameter *parameter) 
         return false;
     }
 
-    if (!ast_reserve_items((void **)&list->items, &list->capacity,
+    if (!calynda_reserve_items((void **)&list->items, &list->capacity,
                            list->count + 1, sizeof(*list->items))) {
         return false;
     }
@@ -180,7 +180,7 @@ bool ast_binding_decl_add_modifier(AstBindingDecl *decl, AstModifier modifier) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
+    if (!calynda_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
                            decl->modifier_count + 1, sizeof(*decl->modifiers))) {
         return false;
     }
@@ -194,7 +194,7 @@ bool ast_asm_decl_add_modifier(AstAsmDecl *decl, AstModifier modifier) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
+    if (!calynda_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
                            decl->modifier_count + 1, sizeof(*decl->modifiers))) {
         return false;
     }
@@ -208,7 +208,7 @@ bool ast_union_decl_add_modifier(AstUnionDecl *decl, AstModifier modifier) {
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
+    if (!calynda_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
                            decl->modifier_count + 1, sizeof(*decl->modifiers))) {
         return false;
     }
@@ -222,7 +222,7 @@ bool ast_type_alias_decl_add_modifier(AstTypeAliasDecl *decl, AstModifier modifi
         return false;
     }
 
-    if (!ast_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
+    if (!calynda_reserve_items((void **)&decl->modifiers, &decl->modifier_capacity,
                            decl->modifier_count + 1, sizeof(*decl->modifiers))) {
         return false;
     }

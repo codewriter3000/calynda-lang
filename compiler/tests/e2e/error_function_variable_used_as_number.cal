@@ -1,0 +1,7 @@
+// A variable declared with a function's return type holds the function, not a number.
+// expect-error: Operator '+' cannot be applied to types (int32) -> int32 and int32
+int32 inc = (int32 x) -> x + 1;
+start -> {
+    int32 held = inc;
+    return held + 1;
+};

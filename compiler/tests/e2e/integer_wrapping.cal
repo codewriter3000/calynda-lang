@@ -1,0 +1,28 @@
+// expect-stdout: -128 0 255 -32768 1 2147483648 24464
+// expect-stdout: true 2 true false 127 65535 -5 200
+// expect-stdout: -128 240 -128 A 97
+import io.stdlib;
+start -> {
+    int8 a = 127;
+    a += 1;
+    uint8 u = 255;
+    u++;
+    uint8 v = 0;
+    v--;
+    int16 s = 32767;
+    ++s;
+    uint32 w = 4294967295;
+    w += 2;
+    int64 wide = 2147483647;
+    wide += 1;
+    uint16 m = 300;
+    m *= 300;
+    stdlib.print(`${a} ${u} ${v} ${s} ${w} ${wide} ${m}`);
+    uint32 x = 5;
+    int32 neg = -1;
+    stdlib.print(`${x > neg} ${x / 2} ${bool(2) == true} ${bool(0)} ${int8(-129)} ${uint16(-1)} ${int64(int32(-5))} ${uint64(uint8(200))}`);
+    int8 sh = 64;
+    uint8 inv = 15;
+    stdlib.print(`${int8(sh << 1)} ${uint8(~inv)} ${-a} ${char(65)} ${int32('a')}`);
+    return 0;
+};

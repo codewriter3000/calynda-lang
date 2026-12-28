@@ -26,9 +26,10 @@ import { getBytecodeResource } from './resources/bytecode';
 import { getDiagnosticsResource } from './resources/diagnostics';
 
 import { PROMPTS, getPromptMessages } from './prompts/index';
+import { SURFACE } from './knowledge/generated/surface';
 
 const server = new Server(
-  { name: 'calynda-mcp-server', version: '1.0.0-alpha.8' },
+  { name: 'calynda-mcp-server', version: SURFACE.version },
   { capabilities: { tools: {}, resources: {}, prompts: {} } }
 );
 
@@ -37,7 +38,7 @@ export async function handleToolCall(name: string,
   try {
     switch (name) {
       case 'analyze_calynda_code': {
-        const result = analyzeCode({ code: args['code'] as string });
+        const result = analyzeCode({ code: args['code'] as string, target: args['target'] as string | undefined });
         return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
       }
       case 'explain_calynda_syntax': {
@@ -57,12 +58,12 @@ export async function handleToolCall(name: string,
         return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
       }
       case 'validate_calynda_types': {
-        const result = validateCode({ code: args['code'] as string, filename: args['filename'] as string | undefined });
+        const result = validateCode({ code: args['code'] as string, target: args['target'] as string | undefined });
         return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
       }
       case 'get_calynda_examples': {
         const result = searchExamples({ tags: args['tags'] as string[] | undefined, query: args['feature'] as string | undefined });
-        const text = result.examples.map(e => `### ${e.name}\n${e.description}\n\`\`\`cal\n${e.code}\n\`\`\``).join('\n\n');
+        const text = result.examples.map(e => `### ${e.name}\n${e.description}\n\`\`\`${e.language ?? 'cal'}\n${e.code}\n\`\`\``).join('\n\n');
         return { content: [{ type: 'text' as const, text: `Found ${result.total} examples:\n\n${text}` }] };
       }
       case 'format_calynda_code': {
@@ -88,12 +89,12 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
       name: 'analyze_calynda_code',
-      description: 'Analyze Calynda source code for syntax errors, type issues, and provide suggestions',
+      description: 'Run the Calynda compiler over source code and return its top-level declarations with their types, plus every error, warning and advisory with positions',
       inputSchema: {
         type: 'object' as const,
         properties: {
           code: { type: 'string', description: 'The Calynda source code to analyze' },
-          filename: { type: 'string', description: 'Optional filename for better diagnostics' },
+          target: { type: 'string', enum: [...SURFACE.targets], description: 'Target to generate code for (default x86_64)' },
         },
         required: ['code'],
       },
@@ -134,11 +135,12 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: 'validate_calynda_types',
-      description: 'Type check Calynda code and return type information and errors',
+      description: 'Check Calynda code with the real compiler (parse, type check and code generation). valid is true only if the program would build',
       inputSchema: {
         type: 'object' as const,
         properties: {
-          code: { type: 'string', description: 'The Calynda source code to type-check' },
+          code: { type: 'string', description: 'The Calynda source code to check' },
+          target: { type: 'string', enum: [...SURFACE.targets], description: 'Target to generate code for (default x86_64)' },
         },
         required: ['code'],
       },
@@ -186,7 +188,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({
   resources: [
-    { uri: 'calynda://grammar', name: 'Calynda Grammar (EBNF)', description: 'The shipped Calynda grammar snapshot (1.0.0-alpha.8); includes typed omitted binding initializers, `mmio<T>`, statement-level `asm { ... };`, `fence()` / `cacheclean()` / `cachefinal()`, sized-array checking, untyped `var` parameters, `|var` early-return parameters, `num`, `arr<?>`, capture-by-reference closures, and `car` / `cdr` on `string`.', mimeType: 'text/plain' },
+    { uri: 'calynda://grammar', name: 'Calynda Grammar (EBNF)', description: `The grammar of Calynda ${SURFACE.version}, exactly as the compiler repository states it (compiler/calynda.ebnf).`, mimeType: 'text/plain' },
     { uri: 'calynda://types', name: 'Calynda Types', description: 'Documentation for all built-in types', mimeType: 'text/markdown' },
     { uri: 'calynda://keywords', name: 'Calynda Keywords', description: 'All keywords and reserved words', mimeType: 'text/markdown' },
     { uri: 'calynda://examples', name: 'Calynda Examples', description: 'Code examples for common patterns', mimeType: 'text/markdown' },

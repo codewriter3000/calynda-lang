@@ -31,7 +31,9 @@ bool is_primitive_type_token(TokenType type) {
 }
 
 bool is_type_start_token(TokenType type) {
-    return type == TOK_VOID || type == TOK_IDENTIFIER || type == TOK_ARR ||
+    /* "(" starts a function type, as in (int32) -> int32. */
+    return type == TOK_LPAREN ||
+           type == TOK_VOID || type == TOK_IDENTIFIER || type == TOK_ARR ||
             type == TOK_PTR || type == TOK_MMIO || is_primitive_type_token(type);
 }
 
@@ -114,8 +116,73 @@ bool scan_generic_args_pattern(const Parser *parser, size_t *index) {
     return true;
 }
 
+/* "(" [types] ")" "->" type, or "(" function type ")" and array dimensions:
+ * the lookahead twin of parse_function_type. */
+static bool scan_function_type_pattern(const Parser *parser, size_t *index) {
+    size_t parameter_count = 0;
+    bool first_is_function = false;
+    bool only_plain_types = true;
+
+    (*index)++; /* ( */
+    while (parser_token_at(parser, *index)->type != TOK_RPAREN) {
+        if (parser_token_at(parser, *index)->type == TOK_VAR) {
+            only_plain_types = false;
+            (*index)++;
+        } else {
+            if (parameter_count == 0) {
+                first_is_function = parser_token_at(parser, *index)->type == TOK_LPAREN;
+            }
+            if (!scan_type_pattern(parser, index)) {
+                return false;
+            }
+        }
+        parameter_count++;
+        if (parser_token_at(parser, *index)->type == TOK_ELLIPSIS) {
+            only_plain_types = false;
+            (*index)++;
+        }
+        /* A parameter name does not belong in a function type. Step over
+         * one so the parser reaches it and can say so. */
+        if (parser_token_at(parser, *index)->type == TOK_IDENTIFIER) {
+            only_plain_types = false;
+            (*index)++;
+        }
+        if (parser_token_at(parser, *index)->type != TOK_COMMA) {
+            break;
+        }
+        (*index)++;
+    }
+    if (parser_token_at(parser, *index)->type != TOK_RPAREN) {
+        return false;
+    }
+    (*index)++;
+
+    if (parser_token_at(parser, *index)->type == TOK_ARROW) {
+        (*index)++;
+        return scan_type_pattern(parser, index);
+    }
+    if (parameter_count != 1 || !first_is_function || !only_plain_types) {
+        return false;
+    }
+    while (parser_token_at(parser, *index)->type == TOK_LBRACKET) {
+        (*index)++;
+        if (parser_token_at(parser, *index)->type == TOK_INT_LIT) {
+            (*index)++;
+        }
+        if (parser_token_at(parser, *index)->type != TOK_RBRACKET) {
+            return false;
+        }
+        (*index)++;
+    }
+    return true;
+}
+
 bool scan_type_pattern(const Parser *parser, size_t *index) {
     TokenType t = parser_token_at(parser, *index)->type;
+
+    if (t == TOK_LPAREN) {
+        return scan_function_type_pattern(parser, index);
+    }
 
     if (t == TOK_VOID) {
         (*index)++;
@@ -242,4 +309,88 @@ bool looks_like_lambda_expression(const Parser *parser) {
     }
 }
 
-#include "parser_lookahead_p2.inc"
+bool looks_like_local_binding_statement(const Parser *parser) {
+    size_t index = parser ? parser->current : 0;
+
+    if (parser_token_at(parser, index)->type == TOK_THREAD_LOCAL) {
+        return false;
+    }
+
+    if (parser_token_at(parser, index)->type == TOK_INTERNAL) {
+        index++;
+    }
+
+    if (parser_token_at(parser, index)->type == TOK_FINAL) {
+        index++;
+    }
+
+    if (parser_token_at(parser, index)->type == TOK_VAR) {
+        index++;
+    } else if (!scan_type_pattern(parser, &index)) {
+        return false;
+    }
+
+        return parser_token_at(parser, index)->type == TOK_IDENTIFIER &&
+            (parser_token_at(parser, index + 1)->type == TOK_ASSIGN ||
+             parser_token_at(parser, index + 1)->type == TOK_SEMICOLON);
+}
+
+AstPrimitiveType primitive_type_from_token(TokenType type) {
+    switch (type) {
+    case TOK_INT8: return AST_PRIMITIVE_INT8;
+    case TOK_INT16: return AST_PRIMITIVE_INT16;
+    case TOK_INT32: return AST_PRIMITIVE_INT32;
+    case TOK_INT64: return AST_PRIMITIVE_INT64;
+    case TOK_UINT8: return AST_PRIMITIVE_UINT8;
+    case TOK_UINT16: return AST_PRIMITIVE_UINT16;
+    case TOK_UINT32: return AST_PRIMITIVE_UINT32;
+    case TOK_UINT64: return AST_PRIMITIVE_UINT64;
+    case TOK_FLOAT32: return AST_PRIMITIVE_FLOAT32;
+    case TOK_FLOAT64: return AST_PRIMITIVE_FLOAT64;
+    case TOK_BOOL: return AST_PRIMITIVE_BOOL;
+    case TOK_CHAR: return AST_PRIMITIVE_CHAR;
+    /*
+     * Alias spellings name the same type as a canonical one. They are
+     * resolved here, so nothing after the parser ever sees an alias and no
+     * later stage can treat `byte` differently from `uint8`.
+     */
+#define CALYNDA_TYPE_ALIAS(spelling, token_id, primitive_id) \
+    case TOK_##token_id: return AST_PRIMITIVE_##primitive_id;
+#include "../../surface/types.def"
+#undef CALYNDA_TYPE_ALIAS
+    default: return AST_PRIMITIVE_STRING;
+    }
+}
+
+char *copy_template_segment_text(const Token *token) {
+    size_t start_offset = 0;
+    size_t end_offset = 0;
+
+    if (!token) {
+        return NULL;
+    }
+
+    switch (token->type) {
+    case TOK_TEMPLATE_FULL:
+        start_offset = 1;
+        end_offset = 1;
+        break;
+    case TOK_TEMPLATE_START:
+    case TOK_TEMPLATE_MIDDLE:
+        start_offset = 1;
+        break;
+    case TOK_TEMPLATE_END:
+        start_offset = 1;
+        end_offset = 1;
+        break;
+    default:
+        return NULL;
+    }
+
+    if (token->length < start_offset + end_offset) {
+        return ast_copy_text("");
+    }
+
+    return ast_copy_text_n(token->start + start_offset,
+                           token->length - start_offset - end_offset);
+}

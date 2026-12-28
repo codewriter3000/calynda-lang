@@ -24,6 +24,7 @@ bool lr_lower_mir_instruction(LirBuildContext *context,
         lowered.kind = LIR_INSTR_BINARY;
         lowered.as.binary.dest_vreg = instruction->as.binary.dest_temp;
         lowered.as.binary.operator = instruction->as.binary.operator;
+        lowered.as.binary.result_type = instruction->as.binary.result_type;
         if (!lr_operand_from_mir_value(context, unit,
                                        instruction->as.binary.left,
                                        &lowered.as.binary.left) ||
@@ -46,6 +47,7 @@ bool lr_lower_mir_instruction(LirBuildContext *context,
         lowered.kind = LIR_INSTR_UNARY;
         lowered.as.unary.dest_vreg = instruction->as.unary.dest_temp;
         lowered.as.unary.operator = instruction->as.unary.operator;
+        lowered.as.unary.result_type = instruction->as.unary.result_type;
         if (!lr_operand_from_mir_value(context, unit,
                                        instruction->as.unary.operand,
                                        &lowered.as.unary.operand)) {

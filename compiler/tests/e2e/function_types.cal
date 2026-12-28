@@ -1,0 +1,79 @@
+// A function has a type, written like a lambda without the names:
+// (int32, int32) -> int32. It can be the type of a parameter, a variable, a
+// return value or an array element, and a type alias can name it.
+// expect-stdout: 42
+// expect-stdout: 8
+// expect-stdout: 10
+// expect-stdout: 15
+// expect-stdout: 2
+// expect-stdout: 0
+// expect-stdout: 18
+// expect-stdout: 102
+// expect-stdout: 101 99 105 3
+// expect-stdout: 6
+// expect-stdout: 4
+// expect-stdout: 7 8
+// expect-stdout: 3
+// expect-stdout: <1><2>
+// expect-stdout: 2147483648
+import io.stdlib;
+
+type IntOp = (int32) -> int32;
+
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+int32 add = (int32 a, int32 b) -> a + b;
+
+int32 apply = ((int32) -> int32 f, int32 x) -> f(x);
+int32 twice = (IntOp f, int32 x) -> f(f(x));
+int32 fold = ((int32, int32) -> int32 f, int32[] xs, int32 i, int32 acc) ->
+    i >= xs.length ? acc : fold(f, xs, i + 1, f(acc, xs[i]));
+int32 at = (IntOp[] fs, int32 i, int32 x) -> fs[i](x);
+void each = ((int32) -> void f, int32 n) -> { f(n); f(n + 1); };
+int32 count = (int32 first, int32... rest) -> first + int32(rest.length);
+int32 spread = ((int32, int32...) -> int32 f) -> f(1, 2, 3);
+
+start -> {
+    stdlib.print(apply(inc, 41));
+    stdlib.print(twice(dec, 10));
+    stdlib.print(fold(add, [1, 2, 3, 4], 0, 0));
+
+    // A lambda binding is declared with what the lambda returns. A variable
+    // of function type holds any function of that type.
+    int32 plus5 = (int32 x) -> x + 5;
+    stdlib.print(plus5(10));
+    IntOp held = inc;
+    stdlib.print(held(1));
+    held = dec;
+    stdlib.print(held(1));
+    held = (int32 x) -> x * 9;
+    stdlib.print(held(2));
+    int32 base = 100;
+    held = (int32 x) -> x + base;
+    stdlib.print(held(2));
+
+    // An array of functions needs parentheses around the function type.
+    ((int32) -> int32)[] table = [inc, dec, plus5];
+    stdlib.print(`${table[0](100)} ${at(table, 1, 100)} ${table[2](100)} ${table.length}`);
+
+    IntOp chosen = table.length > 2 ? inc : (int32 x) -> x - 1;
+    stdlib.print(chosen(5));
+    IntOp[][] grid = [[inc, dec], [dec, inc]];
+    stdlib.print(grid[1][0](5));
+
+    string seen = "";
+    void show = (int32 v) -> { seen = seen == "" ? `${v}` : `${seen} ${v}`; };
+    each(show, 7);
+    stdlib.print(seen);
+    stdlib.print(spread(count));
+
+    // A lambda written where a function type is expected takes its return
+    // type from there: this one is an (int32) -> void.
+    seen = "";
+    each((int32 v) -> { seen = `${seen}<${v}>`; }, 1);
+    stdlib.print(seen);
+    (int32) -> int64 widen = null;
+    widen = (int32 x) -> x;
+    stdlib.print(widen(2147483647) + 1);
+    return 0;
+};

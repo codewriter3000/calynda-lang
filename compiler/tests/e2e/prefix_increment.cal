@@ -1,0 +1,9 @@
+// expect-stdout: 2
+import io.stdlib;
+start -> {
+    int32 i = 0;
+    ++i;
+    ++i;
+    stdlib.print(`${i}`);
+    return 0;
+};

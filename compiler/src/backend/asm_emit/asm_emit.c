@@ -39,82 +39,6 @@ static void ae_mark_named_unit_reachable(AsmEmitContext *context, const char *na
     ae_mark_unit_reachable(context, unit_index);
 }
 
-static void ae_mark_paren_references(AsmEmitContext *context,
-                                     const char *instruction_text,
-                                     const char *prefix) {
-    const char *cursor;
-    size_t prefix_length;
-
-    if (!context || !instruction_text || !prefix) {
-        return;
-    }
-
-    prefix_length = strlen(prefix);
-    cursor = instruction_text;
-    while ((cursor = strstr(cursor, prefix)) != NULL) {
-        const char *name_start = cursor + prefix_length;
-        const char *name_end = strchr(name_start, ')');
-
-        if (!name_end) {
-            return;
-        }
-
-        if (name_end > name_start) {
-            char *name = ae_copy_text_n(name_start, (size_t)(name_end - name_start));
-
-            if (name) {
-                ae_mark_named_unit_reachable(context, name);
-                free(name);
-            }
-        }
-        cursor = name_end + 1;
-    }
-}
-
-static void ae_mark_direct_call_reference(AsmEmitContext *context,
-                                          const char *instruction_text) {
-    const char *cursor;
-    const char *name_end;
-    char *name;
-
-    if (!context || !instruction_text) {
-        return;
-    }
-
-    cursor = instruction_text;
-    while (*cursor == ' ' || *cursor == '\t') {
-        cursor++;
-    }
-
-    if (ae_starts_with(cursor, "call ")) {
-        cursor += 5;
-    } else if (ae_starts_with(cursor, "bl ")) {
-        cursor += 3;
-    } else {
-        return;
-    }
-
-    while (*cursor == ' ' || *cursor == '\t') {
-        cursor++;
-    }
-    name_end = cursor;
-    while (*name_end != '\0' && *name_end != ' ' && *name_end != '\t' && *name_end != ',') {
-        name_end++;
-    }
-
-    if (name_end == cursor) {
-        return;
-    }
-
-    name = ae_copy_text_n(cursor, (size_t)(name_end - cursor));
-    if (!name) {
-        return;
-    }
-
-    ae_mark_named_unit_reachable(context, name);
-    free(name);
-}
-
 static void ae_mark_unit_dependencies(AsmEmitContext *context,
                                       const MachineUnit *unit) {
     size_t block_index;
@@ -129,12 +53,21 @@ static void ae_mark_unit_dependencies(AsmEmitContext *context,
         for (instruction_index = 0;
              instruction_index < unit->blocks[block_index].instruction_count;
              instruction_index++) {
-            const char *instruction_text =
-                unit->blocks[block_index].instructions[instruction_index].text;
+            const MachineInstruction *instruction =
+                &unit->blocks[block_index].instructions[instruction_index];
+            size_t operand_index;
 
-            ae_mark_paren_references(context, instruction_text, "code(");
-            ae_mark_paren_references(context, instruction_text, "global(");
-            ae_mark_direct_call_reference(context, instruction_text);
+            /* A unit is needed when it is called, when its address is taken,
+             * or when a global it initialises is read or written. */
+            for (operand_index = 0; operand_index < instruction->operand_count; operand_index++) {
+                const MachineOperand *operand = &instruction->operands[operand_index];
+
+                if (operand->kind == MACHINE_OPERAND_CALL_TARGET ||
+                    operand->kind == MACHINE_OPERAND_CODE ||
+                    operand->kind == MACHINE_OPERAND_GLOBAL) {
+                    ae_mark_named_unit_reachable(context, operand->text);
+                }
+            }
         }
     }
 }
@@ -181,6 +114,71 @@ static bool ae_compute_reachable_units(AsmEmitContext *context) {
     }
 
     return true;
+}
+
+/* Marks every unit whose address is taken by a `code(name)` operand. */
+static bool ae_compute_closure_units(AsmEmitContext *context) {
+    size_t unit_index;
+
+    if (context->program->unit_count == 0) {
+        return true;
+    }
+    context->closure_units = calloc(context->program->unit_count,
+                                    sizeof(*context->closure_units));
+    if (!context->closure_units) {
+        return false;
+    }
+    for (unit_index = 0; unit_index < context->program->unit_count; unit_index++) {
+        const MachineUnit *unit = &context->program->units[unit_index];
+        size_t block_index;
+
+        for (block_index = 0; block_index < unit->block_count; block_index++) {
+            size_t instruction_index;
+
+            for (instruction_index = 0;
+                 instruction_index < unit->blocks[block_index].instruction_count;
+                 instruction_index++) {
+                const MachineInstruction *instruction =
+                    &unit->blocks[block_index].instructions[instruction_index];
+                size_t operand_index;
+
+                for (operand_index = 0; operand_index < instruction->operand_count;
+                     operand_index++) {
+                    const MachineOperand *operand = &instruction->operands[operand_index];
+                    size_t target;
+
+                    if (operand->kind != MACHINE_OPERAND_CODE) {
+                        continue;
+                    }
+                    for (target = 0; target < context->program->unit_count; target++) {
+                        const char *name = context->program->units[target].name;
+
+                        if (name && strcmp(name, operand->text) == 0) {
+                            context->closure_units[target] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool ae_unit_needs_closure_wrapper(const AsmEmitContext *context, const MachineUnit *unit) {
+    size_t unit_index;
+
+    if (!context || !context->program || !unit) {
+        return false;
+    }
+    if (unit->kind == LIR_UNIT_LAMBDA) {
+        return true;
+    }
+    if (unit->kind != LIR_UNIT_BINDING && unit->kind != LIR_UNIT_ASM) {
+        return false;
+    }
+    unit_index = (size_t)(unit - context->program->units);
+    return context->closure_units && unit_index < context->program->unit_count &&
+           context->closure_units[unit_index];
 }
 
 bool asm_emit_get_error(const MachineProgram *program, AsmEmitError *out) {
@@ -243,6 +241,7 @@ bool asm_emit_program(FILE *out, const MachineProgram *program) {
     bool is_arm64;
     bool ok = false;
 
+    ae_clear_error();
     if (!out || !program) {
         return false;
     }
@@ -252,7 +251,7 @@ bool asm_emit_program(FILE *out, const MachineProgram *program) {
 
     memset(&context, 0, sizeof(context));
     context.program = program;
-    if (!ae_compute_reachable_units(&context)) {
+    if (!ae_compute_reachable_units(&context) || !ae_compute_closure_units(&context)) {
         goto cleanup;
     }
     is_arm64 = program->target_desc &&
@@ -298,6 +297,7 @@ bool asm_emit_program(FILE *out, const MachineProgram *program) {
         }
     }
     if (!ae_emit_rodata(out, &context) || !ae_emit_data(out, &context) ||
+        !ae_emit_thread_local_data(out, &context) ||
         !ae_emit_line(out, ".section .note.GNU-stack,\"\",@progbits\n")) {
         goto cleanup;
     }
@@ -306,6 +306,7 @@ bool asm_emit_program(FILE *out, const MachineProgram *program) {
 
 cleanup:
     free(context.reachable_units);
+    free(context.closure_units);
     return ok;
 }
 
@@ -363,12 +364,53 @@ bool ae_emit_line(FILE *out, const char *format, ...) {
     return written >= 0;
 }
 
+/* x86-64 instructions take at most a sign-extended 32-bit immediate; only
+ * `mov reg, imm` can carry a full 64-bit value. */
+static bool ae_immediate_needs_64_bits(const AsmOperand *operand) {
+    const char *text;
+    char *end = NULL;
+
+    if (!operand || operand->kind != ASM_OPERAND_IMMEDIATE || !operand->text) {
+        return false;
+    }
+    text = operand->text;
+    if (text[0] == '-') {
+        long long value = strtoll(text, &end, 10);
+
+        return end && *end == '\0' && value < -2147483648LL;
+    } else {
+        unsigned long long value = strtoull(text, &end, 10);
+
+        return end && *end == '\0' && end != text && value > 2147483647ULL;
+    }
+}
+
 bool ae_emit_two_operand(FILE *out,
                          const char *mnemonic,
                          AsmOperand *destination,
                          AsmOperand *source) {
+    const char *scratch;
+
     if (!out || !mnemonic || !destination || !source) {
         return false;
+    }
+
+    /*
+     * The scratch register for moves that x86 cannot encode directly. An
+     * outgoing stack argument is written after rcx already holds the fourth
+     * argument, so those writes go through rax, which is free until the call.
+     */
+    scratch = (destination->kind == ASM_OPERAND_MEMORY && destination->text &&
+               strstr(destination->text, "[rsp") != NULL) ? "rax" : "rcx";
+
+    if (ae_immediate_needs_64_bits(source) &&
+        !(strcmp(mnemonic, "mov") == 0 && destination->kind == ASM_OPERAND_REGISTER) &&
+        !(destination->kind == ASM_OPERAND_REGISTER && strcmp(destination->text, "rcx") == 0)) {
+        /* Materialise the constant in the emitter's scratch register. */
+        return ae_emit_line(out, "    mov %s, %s\n", scratch, source->text) &&
+               ae_emit_line(out, "    %s ", mnemonic) &&
+               ae_write_operand(out, destination) &&
+               ae_emit_line(out, ", %s\n", scratch);
     }
 
     if (strcmp(mnemonic, "mov") == 0) {
@@ -378,11 +420,11 @@ bool ae_emit_two_operand(FILE *out,
         if (destination->kind == ASM_OPERAND_MEMORY &&
             (source->kind == ASM_OPERAND_MEMORY || source->kind == ASM_OPERAND_ADDRESS)) {
             if (source->kind == ASM_OPERAND_ADDRESS) {
-                return ae_emit_line(out, "    lea rcx, [rip + %s]\n", source->text) &&
-                       ae_emit_line(out, "    mov %s, rcx\n", destination->text);
+                return ae_emit_line(out, "    lea %s, [rip + %s]\n", scratch, source->text) &&
+                       ae_emit_line(out, "    mov %s, %s\n", destination->text, scratch);
             }
-            return ae_emit_line(out, "    mov rcx, %s\n", source->text) &&
-                   ae_emit_line(out, "    mov %s, rcx\n", destination->text);
+            return ae_emit_line(out, "    mov %s, %s\n", scratch, source->text) &&
+                   ae_emit_line(out, "    mov %s, %s\n", destination->text, scratch);
         }
     }
     if (strcmp(mnemonic, "cmp") == 0 && destination->kind == ASM_OPERAND_MEMORY &&
@@ -409,4 +451,93 @@ bool ae_emit_setcc(FILE *out, const char *mnemonic, AsmOperand *destination) {
         return false;
     }
 
-#include "asm_emit_p2.inc"
+    if (strcmp(destination->text, "rax") == 0) {
+        byte_reg = "al";
+    } else if (strcmp(destination->text, "rcx") == 0) {
+        byte_reg = "cl";
+    } else if (strcmp(destination->text, "rdx") == 0) {
+        byte_reg = "dl";
+    } else if (strcmp(destination->text, "rdi") == 0) {
+        byte_reg = "dil";
+    } else if (strcmp(destination->text, "rsi") == 0) {
+        byte_reg = "sil";
+    } else if (strcmp(destination->text, "r8") == 0) {
+        byte_reg = "r8b";
+    } else if (strcmp(destination->text, "r9") == 0) {
+        byte_reg = "r9b";
+    } else if (strcmp(destination->text, "r10") == 0) {
+        byte_reg = "r10b";
+    } else if (strcmp(destination->text, "r11") == 0) {
+        byte_reg = "r11b";
+    } else if (strcmp(destination->text, "r12") == 0) {
+        byte_reg = "r12b";
+    } else if (strcmp(destination->text, "r13") == 0) {
+        byte_reg = "r13b";
+    } else if (strcmp(destination->text, "r14") == 0) {
+        byte_reg = "r14b";
+    } else if (strcmp(destination->text, "r15") == 0) {
+        byte_reg = "r15b";
+    }
+
+    if (!byte_reg) {
+        return false;
+    }
+
+    return ae_emit_line(out, "    %s %s\n", mnemonic, byte_reg) &&
+           ae_emit_line(out, "    movzx %s, %s\n", destination->text, byte_reg);
+}
+
+bool ae_emit_shift(FILE *out,
+                   const char *mnemonic,
+                   AsmOperand *destination,
+                   AsmOperand *source) {
+    if (!out || !mnemonic || !destination || !source) {
+        return false;
+    }
+    if (source->kind == ASM_OPERAND_IMMEDIATE) {
+        return ae_emit_two_operand(out, mnemonic, destination, source);
+    }
+    return ae_emit_line(out, "    mov rcx, ") &&
+           ae_write_operand(out, source) &&
+           ae_emit_line(out, "\n    %s %s, cl\n", mnemonic, destination->text);
+}
+
+bool ae_emit_div(FILE *out, const char *mnemonic, AsmOperand *source, size_t label_id) {
+    AsmOperand divisor;
+    char rcx_name[] = "rcx";
+
+    if (!out || !mnemonic || !source) {
+        return false;
+    }
+    divisor = *source;
+    if (source->kind == ASM_OPERAND_IMMEDIATE || source->kind == ASM_OPERAND_ADDRESS) {
+        if (!ae_emit_line(out, "    mov rcx, ") || !ae_write_operand(out, source) ||
+            !ae_emit_line(out, "\n")) {
+            return false;
+        }
+        divisor.kind = ASM_OPERAND_REGISTER;
+        divisor.text = rcx_name;
+    }
+    if (strcmp(mnemonic, "idiv") == 0) {
+        /*
+         * The most negative integer divided by -1 does not fit, and idiv
+         * traps on it. Dividing by -1 is negation, which wraps the way the
+         * other targets' divide instructions do, and leaves no remainder.
+         */
+        if (!ae_emit_line(out, "    cmp ") || !ae_write_operand(out, &divisor) ||
+            !ae_emit_line(out, ", -1\n"
+                               "    jne .Lcalynda_idiv_%zu\n"
+                               "    neg rax\n"
+                               "    xor edx, edx\n"
+                               "    jmp .Lcalynda_idivdone_%zu\n"
+                               ".Lcalynda_idiv_%zu:\n",
+                          label_id, label_id, label_id) ||
+            !ae_emit_line(out, "    idiv ") || !ae_write_operand(out, &divisor) ||
+            !ae_emit_line(out, "\n.Lcalynda_idivdone_%zu:\n", label_id)) {
+            return false;
+        }
+        return true;
+    }
+    return ae_emit_line(out, "    %s ", mnemonic) && ae_write_operand(out, &divisor) &&
+           ae_emit_line(out, "\n");
+}

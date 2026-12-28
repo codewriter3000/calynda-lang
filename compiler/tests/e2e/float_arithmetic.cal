@@ -1,0 +1,9 @@
+// expect-stdout: 3.75 0.75
+import io.stdlib;
+float64 half = (float64 x) -> x / 2.0;
+start -> {
+    float64 a = 1.5;
+    float64 b = a + 2.25;
+    stdlib.print(`${b} ${half(a)}`);
+    return 0;
+};

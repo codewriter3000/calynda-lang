@@ -1,0 +1,24 @@
+// expect-stdout: 3.14159 0.5 6.28318 0.1 <Shape::Circle> <Shape::Square> 4.5
+import io.stdlib;
+float64 PI = 3.14159;
+float32 HALF = 0.5;
+union Shape { Circle(float64), Square(float32), Dot };
+float64 twice = (var f, float64 x) -> float64(f(f(x)));
+start -> {
+    float64 seen = 0.0;
+    float32 small = 0.0;
+    manual {
+        ptr<float64> p = malloc(16);
+        store(p, PI * 2.0);
+        seen = deref(p);
+        ptr<float32> q = malloc(8);
+        store(q, 0.1);
+        small = deref(q);
+        free(p);
+        free(q);
+    };
+    Shape s = Shape.Circle(2.5);
+    Shape t = Shape.Square(1.5);
+    stdlib.print(`${PI} ${HALF} ${seen} ${small} ${s} ${t} ${twice((float64 v) -> v * 1.5, 2.0)}`);
+    return 0;
+};

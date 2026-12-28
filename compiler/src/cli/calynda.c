@@ -17,8 +17,10 @@ static const CalyndaCommandSpec k_command_specs[] = {
     { "asm", calynda_command_asm },
     { "bytecode", calynda_command_bytecode },
     { "build", calynda_command_build },
+    { "check", calynda_command_check },
     { "pack", calynda_command_pack },
-    { "run", calynda_command_run }
+    { "run", calynda_command_run },
+    { "surface", calynda_command_surface }
 };
 
 bool has_car_extension(const char *path) {

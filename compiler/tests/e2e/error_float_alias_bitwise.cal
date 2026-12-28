@@ -1,0 +1,6 @@
+// expect-error: cannot be applied
+start -> {
+    double d = double(3);
+    int32 r = d & 1;
+    return r;
+};

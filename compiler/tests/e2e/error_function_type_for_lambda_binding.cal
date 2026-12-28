@@ -1,0 +1,6 @@
+// A binding given a lambda is declared with the type the lambda returns, not the type of the function.
+// expect-error: write int32 in place of (int32) -> int32
+start -> {
+    (int32) -> int32 inc = (int32 x) -> x + 1;
+    return inc(1);
+};

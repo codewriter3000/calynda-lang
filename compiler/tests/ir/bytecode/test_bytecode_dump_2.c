@@ -35,14 +35,15 @@ static int tests_failed = 0;
 } while (0)
 
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 
@@ -105,7 +106,6 @@ static void test_bytecode_dump_lowers_binary_unary_store_index_store_member(void
         "    var y = -x;\n"
         "    var nums = [1, 2, 3];\n"
         "    nums[0] = 10;\n"
-        "    stdlib.x = 5;\n"
         "    return y;\n"
         "};\n";
     char *dump;
@@ -118,8 +118,8 @@ static void test_bytecode_dump_lowers_binary_unary_store_index_store_member(void
                     "unary negation lowers to BC_UNARY");
     ASSERT_CONTAINS("BC_STORE_INDEX", dump,
                     "array index assignment lowers to BC_STORE_INDEX");
-    ASSERT_CONTAINS("BC_STORE_MEMBER", dump,
-                    "package member assignment lowers to BC_STORE_MEMBER");
+    /* Member assignment is a compile error (members are read-only), so
+       there is no BC_STORE_MEMBER to look for. */
     free(dump);
 }
 

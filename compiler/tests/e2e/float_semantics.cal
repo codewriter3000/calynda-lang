@@ -1,0 +1,52 @@
+// expect-exit: 25
+// expect-stdout: 1.5 0.1 0.10000000149011612 4.5 7.0 1.8446744073709552e+19
+// expect-stdout: true true true false false false
+// expect-stdout: 3 -3 44 18000000000000000000 false true 1.0 0.33333334
+// expect-stdout: -1.5 3.0 inf -inf false inf 2.0 1e+21 1e-07 33.333333333333336
+// expect-stdout: 2.5 3.5 12.566370614359172
+// expect-stdout: [1.5, 5.5, 4.0] 5.5 float64[] float64:2.5:true:false float32:0.1:true:false int32:3:false:true
+// expect-stdout: [1.25, 2, s] float64 2.5 6.5 3.75 13
+// expect-stdout: 1.5 5.0 0.0
+import io.stdlib;
+float64 area = (float64 r) -> 3.141592653589793 * r * r;
+float64 mean = (float64[] xs) -> {
+    float64 total = 0.0;
+    int32 i = 0;
+    while_loop(i, xs, total);
+    return total;
+};
+float64 while_loop = (int32 i, float64[] xs, float64 total) -> total;
+string kind = (var x) -> `${typeof(x)}:${x}:${isfloat(x)}:${isint(x)}`;
+start -> {
+    float64 a = 1.5;
+    float32 f = 0.1;
+    float64 widened = f;
+    int32 n = 7;
+    float64 mixed = n / 2.0 + 1;
+    float64 fromInt = n;
+    uint64 big = 18446744073709551615;
+    float64 bigf = float64(big);
+    stdlib.print(`${a} ${f} ${widened} ${mixed} ${fromInt} ${bigf}`);
+    stdlib.print(`${a < 2.0} ${a >= 1.5} ${a == 1.5} ${a != 1.5} ${a > n} ${2 < a}`);
+    stdlib.print(`${int32(3.99)} ${int32(-3.99)} ${int8(300.7)} ${uint64(1.8e19)} ${bool(0.0)} ${bool(0.5)} ${float64(true)} ${float32(1) / float32(3)}`);
+    stdlib.print(`${-a} ${-a * -2.0} ${1.0 / 0.0} ${-1.0 / 0.0} ${0.0 / 0.0 == 0.0 / 0.0} ${1e300 * 1e10} ${2.0} ${1e21} ${1.0e-7} ${100.0 / 3.0}`);
+    a += 2;
+    a *= 1.5;
+    a -= 0.25;
+    a /= 2;
+    float64 c = a;
+    c++;
+    ++c;
+    c--;
+    stdlib.print(`${a} ${c} ${area(2.0)}`);
+    float64[] xs = [1.5, 2.5, 4.0];
+    xs[1] = xs[0] + xs[2];
+    stdlib.print(`${xs} ${xs[1]} ${typeof(xs)} ${kind(2.5)} ${kind(f)} ${kind(3)}`);
+    arr<?> h = [1.25, 2, "s"];
+    float64 back = float64(h[0]);
+    stdlib.print(`${h} ${typeof(h[0])} ${back * 2.0} ${string(6.5)} ${float64("2.75") + 1.0} ${int32("12") + 1}`);
+    float64 t = n > 3 ? 1.5 : 2.5;
+    var scale = (float64 x) -> x * a;
+    stdlib.print(`${t} ${scale(2.0)} ${mean(xs)}`);
+    return int32(a * 10.0);
+};

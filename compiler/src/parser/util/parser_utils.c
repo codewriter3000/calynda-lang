@@ -1,5 +1,8 @@
 #include "parser_internal.h"
 
+#include <ctype.h>
+#include <stdlib.h>
+
 void parser_set_error(Parser *parser, Token token, const char *format, ...) {
     va_list args;
 
@@ -182,6 +185,41 @@ char *parser_consume_identifier(Parser *parser, const char *message) {
 
     parser_advance(parser);
     return identifier;
+}
+
+/*
+ * A member name follows a '.', where no keyword can start anything else, so
+ * reserved words are allowed there: `atomic.store(1)`, `value.free`.
+ */
+char *parser_consume_member_name(Parser *parser, const char *message) {
+    const Token *token = parser_current_token(parser);
+    char *name;
+    size_t i;
+
+    if (parser_check(parser, TOK_IDENTIFIER)) {
+        return parser_consume_identifier(parser, message);
+    }
+
+    name = token ? parser_copy_token_text(token) : NULL;
+    if (!name) {
+        parser_set_oom_error(parser);
+        return NULL;
+    }
+    if (!(isalpha((unsigned char)name[0]) || name[0] == '_')) {
+        free(name);
+        parser_set_error(parser, *token, "%s", message);
+        return NULL;
+    }
+    for (i = 1; name[i] != '\0'; i++) {
+        if (!(isalnum((unsigned char)name[i]) || name[i] == '_')) {
+            free(name);
+            parser_set_error(parser, *token, "%s", message);
+            return NULL;
+        }
+    }
+
+    parser_advance(parser);
+    return name;
 }
 
 bool parser_add_parameter(Parser *parser, AstParameterList *list,

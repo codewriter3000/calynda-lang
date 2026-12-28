@@ -1,0 +1,8 @@
+// max-size: 20480
+// expect-stdout: hello
+import io.stdlib;
+
+start(string[] args) -> {
+    stdlib.print("hello");
+    return 0;
+};

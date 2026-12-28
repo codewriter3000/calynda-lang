@@ -126,6 +126,45 @@ Important detail:
 
 - If the omitted extent can be inferred statically, the compiler stays silent. The advisory exists only for cases that remain runtime-derived after type checking.
 
+## Errors For Features That Are Not Implemented Yet
+
+Some syntax is accepted by the parser but has no working implementation. The
+compiler rejects it with an error rather than emit a program that computes the
+wrong answer. These are errors, not warnings, and no flag turns them off.
+
+| Feature | Error text starts with | Why it is rejected |
+|---|---|---|
+| `thread_local` with a string, array or object type | `thread_local binding '...' must have a number, bool or char type` | The collector does not scan per-thread storage. |
+| `thread_local` with a computed initial value | `thread_local binding '...' must be initialised with a constant` | Every thread starts from the value in the program image; no code runs at thread start. |
+| A float passed through `num` | `expects num but got float64` | A `num` function is compiled once, with integer instructions. |
+| `stdlib.print` / `stdlib.input` used as a value | `io.stdlib.print can only be called directly` | A value does not carry its type at run time yet, so an indirect `print` could not format its argument. |
+| `asm` functions with `calynda bytecode` | `Portable bytecode cannot represent the inline assembly function` | Portable bytecode has no machine code. |
+
+In `boot` programs, `calynda build` additionally reports every feature that
+needs a runtime helper the freestanding runtime does not have (templates and
+string concatenation, closures, `throw`, unions, `arr<?>`, threads,
+`io.stdlib.print`, heap allocation). The message names the feature and the
+missing symbol. `calynda asm` still emits the assembly, so a custom runtime
+that provides those symbols can be linked by hand.
+
+## Errors That Replace Silent Miscompilation
+
+| Situation | Error or behaviour |
+|---|---|
+| Integer constant does not fit its target (`int8 x = 300;`) | `Integer value 300 is out of range for type int8.` |
+| Integer literal larger than 64 bits | `Integer literal ... is out of range: it does not fit in 64 bits.` |
+| Storing a wider integer into a narrower one without a cast | `Cannot implicitly narrow int64 to int32 ...` |
+| Import of a module that does not exist | `Unknown module '...'` |
+| Unknown member of `io.stdlib` | `Module 'io.stdlib' has no member '...'` |
+| Memory operation outside `manual` | `malloc() is only allowed inside a manual { ... } block.` |
+| Integer division or modulo by zero (run time) | `runtime: division by zero`, exit status 70 |
+| Arithmetic on an untyped (`var`) value | `Operator '+' requires an explicit cast on an untyped value ...` |
+| Assignment to a member (`value.count = 5`) | `Cannot assign to member 'count': members are read-only.` |
+| `%` on floats | `Operator '%' cannot be applied to types float64 and float64.` |
+| Calling a memory operation while its name is also declared | `'free(...)' is the builtin memory operation, but 'free' is also declared in this program.` |
+| A call through an untyped value with the wrong number of arguments (run time) | `runtime: a function taking 1 argument(s) was called with 2`, exit status 70 |
+| The backend cannot encode something | `failed to render native assembly: the <target> backend cannot encode ...` |
+
 ## Summary
 
 As of this release, the compiler emits one general warning family, one performance warning family, and two performance advisory families. This file should be updated whenever a new warning or advisory is added, removed, promoted to an error, or materially reworded.

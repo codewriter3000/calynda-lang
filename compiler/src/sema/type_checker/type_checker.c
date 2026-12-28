@@ -30,6 +30,11 @@ void type_checker_free(TypeChecker *checker) {
     for (i = 0; i < checker->owned_array_extent_block_count; i++) {
         free(checker->owned_array_extent_blocks[i]);
     }
+    for (i = 0; i < checker->function_signature_count; i++) {
+        free(checker->function_signatures[i]->parameter_types);
+        free(checker->function_signatures[i]);
+    }
+    free(checker->function_signatures);
     free(checker->expression_entries);
     free(checker->symbol_entries);
     free(checker->owned_array_extent_blocks);

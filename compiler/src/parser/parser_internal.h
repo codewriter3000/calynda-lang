@@ -42,6 +42,7 @@ AstSourceSpan parser_source_span(const Token *token);
 void parser_extend_source_span(AstSourceSpan *span, const Token *token);
 char *parser_copy_token_text(const Token *token);
 char *parser_consume_identifier(Parser *parser, const char *message);
+char *parser_consume_member_name(Parser *parser, const char *message);
 bool parser_add_parameter(Parser *parser, AstParameterList *list,
                           AstParameter *parameter);
 bool parser_add_expression(Parser *parser, AstExpressionList *list,

@@ -2,6 +2,7 @@
 #define BYTECODE_INTERNAL_H
 
 #include "bytecode.h"
+#include "support.h"
 
 typedef struct {
     BytecodeProgram *program;
@@ -9,7 +10,6 @@ typedef struct {
 } BytecodeBuildContext;
 
 /* bytecode_memory.c */
-bool bc_reserve_items(void **items, size_t *capacity, size_t needed, size_t item_size);
 void bc_constant_free(BytecodeConstant *constant);
 void bc_template_part_free(BytecodeTemplatePart *part);
 void bc_instruction_free(BytecodeInstruction *instruction);

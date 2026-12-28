@@ -4,12 +4,14 @@
 
 The current bytecode backend targets `portable-v1`.
 
-It is a compiled backend, not an interpreter surface. The compiler lowers MIR into a structured bytecode program made of:
+The compiler lowers MIR into a structured bytecode program made of:
 
 - a constant pool,
 - bytecode units,
 - bytecode basic blocks,
 - explicit instructions and terminators.
+
+`calynda bytecode <file.cal>` prints this program as text. That text dump is the only form in which bytecode leaves the compiler: there is no bytecode interpreter or runner and no binary file format. This document describes the in-memory program and the names the dump uses.
 
 ## Program Shape
 
@@ -19,11 +21,12 @@ Each `BytecodeProgram` contains:
 - a constant pool shared across all units
 - one bytecode unit for each MIR unit
 
-The constant pool currently interns three categories:
+The constant pool interns four categories:
 
 - literals
-- symbols such as globals and member names
+- symbols such as globals, member names, and runtime helper names
 - template text fragments
+- type descriptors for unions and `arr<?>` values
 
 ## Units And Blocks
 
@@ -33,6 +36,8 @@ Bytecode units preserve the MIR unit split:
 - `binding`
 - `init`
 - `lambda`
+
+MIR also has `asm` units, which hold machine code. Portable bytecode cannot represent them, so `calynda bytecode` rejects a program that contains an `asm` function.
 
 Each unit carries:
 
@@ -62,7 +67,7 @@ This keeps the bytecode close to MIR semantics while making all symbolic data in
 
 ## Instructions
 
-The initial opcode set mirrors the current MIR surface:
+The opcode set mirrors the MIR instruction set:
 
 - `BC_BINARY`
 - `BC_UNARY`
@@ -82,6 +87,13 @@ The initial opcode set mirrors the current MIR surface:
 - `BC_UNION_GET_PAYLOAD`
 - `BC_HETERO_ARRAY_NEW`
 - `BC_HETERO_ARRAY_GET_TAG`
+- `BC_TYPEOF`
+- `BC_ISINT`
+- `BC_ISFLOAT`
+- `BC_ISBOOL`
+- `BC_ISSTRING`
+- `BC_ISARRAY`
+- `BC_ISSAMETYPE`
 
 Terminator opcodes are:
 
@@ -92,21 +104,20 @@ Terminator opcodes are:
 
 ## Concurrency Helper Lowering
 
-Portable bytecode keeps alpha.2 concurrency on the existing helper-call path.
-There are no new concurrency-specific opcodes. `spawn`, `Thread.join()`,
+Portable bytecode has no concurrency-specific opcodes. `spawn`, `Thread.join()`,
 `Thread.cancel()`, `Future<T>.get()`, `Future<T>.cancel()`, `Mutex.new()`,
 `Mutex.lock()`, `Mutex.unlock()`, and `Atomic<T>.new/load/store/exchange`
 lower as `BC_CALL` operations targeting the well-known `__calynda_rt_*`
 runtime symbols.
 
-Bytecode execution therefore still depends on a runtime that implements the
-threading, future, mutex, and atomic helper surface.
+Anything that executed this bytecode would therefore need a runtime that
+implements the threading, future, mutex, and atomic helpers.
 
 ## Backend Boundary
 
-The backend split is now:
+The backend split is:
 
-- native: AST -> HIR -> MIR -> LIR -> CodegenPlan -> MachineProgram -> x86_64 assembly -> linked executable
-- bytecode: AST -> HIR -> MIR -> BytecodeProgram portable-v1
+- native: AST -> HIR -> MIR -> LIR -> CodegenPlan -> MachineProgram -> x86_64, AArch64, or RISC-V 64 assembly -> linked executable
+- bytecode: AST -> HIR -> MIR -> BytecodeProgram portable-v1 -> text dump
 
-The bytecode backend exists so future portable execution remains compiled. Any future VM work should execute this bytecode format or a successor derived from it, not interpret AST, HIR, MIR, or LIR directly.
+The bytecode backend exists so that a future portable execution path can run compiled code. Any future VM work should execute this bytecode or a successor derived from it, not interpret AST, HIR, MIR, or LIR directly.

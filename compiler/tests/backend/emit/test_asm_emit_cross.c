@@ -198,7 +198,7 @@ void test_cross_build_riscv64_boot_links(void) {
 /* ------------------------------------------------------------------ */
 
 /*
- * After the alpha.2 freestanding boot() fix, the RISC-V _start entry no
+ * The RISC-V _start entry no
  * longer emits a Linux exit ecall.  The boot unit's return value is NOT
  * forwarded to the OS; instead, _start spins in an infinite loop after
  * the boot unit returns.  This is the correct bare-metal contract for

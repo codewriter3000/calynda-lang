@@ -51,14 +51,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -71,7 +72,7 @@ void test_symbol_table_build_and_resolution(void) {
     const char *source =
         "package sample.app;\n"
         "import io.stdlib;\n"
-        "import math.core;\n"
+        "import io.stdlib as core;\n"
         "public int32 inc = (int32 value) -> value + 1;\n"
         "public int32 useImport = stdlib.value;\n"
         "start(string[] args) -> {\n"
