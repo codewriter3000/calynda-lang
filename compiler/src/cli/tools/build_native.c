@@ -4,6 +4,7 @@
 #include "machine.h"
 #include "parser.h"
 #include "target.h"
+#include "support.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -11,7 +12,6 @@
 #include <string.h>
 #include <unistd.h>
 
-char *build_native_read_entire_file(const char *path);
 bool build_native_executable_directory(char *buffer, size_t buffer_size);
 bool build_native_write_temp_assembly(const char *assembly, char *path_buffer, size_t buffer_size);
 int build_native_run_linker(const char *assembly_path,
@@ -60,7 +60,7 @@ static int build_program_file(const char *source_path, const char *output_path) 
     int link_exit_code;
     int exit_code = 0;
 
-    source = build_native_read_entire_file(source_path);
+    source = calynda_read_file_or_complain(source_path);
     if (!source) {
         return 66;
     }
@@ -141,7 +141,9 @@ static int build_program_file(const char *source_path, const char *output_path) 
 
     assembly = asm_emit_program_to_string(&machine_program);
     if (!assembly) {
-        fprintf(stderr, "%s: failed to render native assembly\n", source_path);
+        fprintf(stderr, "%s: failed to render native assembly%s%s\n", source_path,
+                asm_emit_last_error() ? ": " : "",
+                asm_emit_last_error() ? asm_emit_last_error() : "");
         exit_code = 1;
         goto cleanup;
     }
@@ -158,7 +160,7 @@ static int build_program_file(const char *source_path, const char *output_path) 
                  sizeof(runtime_object_path),
                  "%s/%s",
                  executable_dir,
-                 is_boot ? "calynda_runtime_boot.a" : "calynda_runtime.a") < 0) {
+                 is_boot ? "calynda_runtime_boot.a" : "calynda_runtime_ms.a") < 0) {
         fprintf(stderr, "%s: failed to resolve runtime object path\n", source_path);
         exit_code = 1;
         goto cleanup;

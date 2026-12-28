@@ -127,13 +127,16 @@ static void frt_mmio_store_bytes(volatile unsigned char *target,
     }
 }
 
-static CalyndaRtArray *frt_new_array(size_t count, const CalyndaRtWord *elements) {
+static CalyndaRtArray *frt_new_array(size_t count,
+                                     const CalyndaRtWord *elements,
+                                     uint64_t element_tag) {
     CalyndaRtArray *array = (CalyndaRtArray *)frt_alloc_bytes(sizeof(*array));
 
     array->header.magic = CALYNDA_RT_OBJECT_MAGIC;
     array->header.kind = CALYNDA_RT_OBJECT_ARRAY;
     array->count = count;
     array->elements = frt_copy_words(elements, count);
+    array->element_tag = element_tag;
     return array;
 }
 
@@ -145,6 +148,34 @@ static CalyndaRtString *frt_new_string(const char *bytes, size_t length) {
     string->length = length;
     string->bytes = frt_copy_bytes(bytes, length);
     return string;
+}
+
+CalyndaRtWord __calynda_rt_string_equals(CalyndaRtWord left, CalyndaRtWord right) {
+    const CalyndaRtString *left_string;
+    const CalyndaRtString *right_string;
+    size_t i;
+
+    if (left == right) {
+        return 1;
+    }
+    if (left == 0 || right == 0) {
+        return 0;
+    }
+    left_string = frt_require_string(left);
+    right_string = frt_require_string(right);
+    if (left_string->length != right_string->length) {
+        return 0;
+    }
+    for (i = 0; i < left_string->length; i++) {
+        if (left_string->bytes[i] != right_string->bytes[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void __calynda_rt_division_by_zero(void) {
+    frt_fail();
 }
 
 CalyndaRtWord __calynda_rt_member_load(CalyndaRtWord target, const char *member) {
@@ -197,8 +228,9 @@ CalyndaRtWord __calynda_rt_index_load(CalyndaRtWord target, CalyndaRtWord index)
 }
 
 CalyndaRtWord __calynda_rt_array_literal(size_t element_count,
-                                         const CalyndaRtWord *elements) {
-    return (CalyndaRtWord)(uintptr_t)frt_new_array(element_count, elements);
+                                         const CalyndaRtWord *elements,
+                                         CalyndaRtWord element_type_tag) {
+    return (CalyndaRtWord)(uintptr_t)frt_new_array(element_count, elements, element_type_tag);
 }
 
 CalyndaRtWord __calynda_rt_array_car(CalyndaRtWord target) {
@@ -217,7 +249,8 @@ CalyndaRtWord __calynda_rt_array_cdr(CalyndaRtWord target) {
         frt_fail();
     }
     return (CalyndaRtWord)(uintptr_t)frt_new_array(array->count - 1,
-                                                    array->count > 1 ? array->elements + 1 : NULL);
+                                                    array->count > 1 ? array->elements + 1 : NULL,
+                                                    array->element_tag);
 }
 
 CalyndaRtWord __calynda_rt_string_cdr(CalyndaRtWord target) {
@@ -269,6 +302,58 @@ void __calynda_mmio_store_sized(CalyndaRtWord ptr,
     frt_mmio_store_bytes((volatile unsigned char *)(uintptr_t)ptr,
                          value,
                          (size_t)size);
+}
+
+/*
+ * Plain memory through ptr<T>: deref, store, offset and addr. Bytes are
+ * copied one at a time (there is no libc here) in the target's byte order,
+ * which is little-endian on all three targets.
+ */
+static CalyndaRtWord frt_load_bytes(const unsigned char *address, size_t size) {
+    CalyndaRtWord value = 0;
+    size_t i;
+
+    for (i = 0; i < size && i < sizeof(value); i++) {
+        value |= (CalyndaRtWord)address[i] << (8 * i);
+    }
+    return value;
+}
+
+static void frt_store_bytes(unsigned char *address, CalyndaRtWord value, size_t size) {
+    size_t i;
+
+    for (i = 0; i < size && i < sizeof(value); i++) {
+        address[i] = (unsigned char)(value >> (8 * i));
+    }
+}
+
+CalyndaRtWord __calynda_deref(CalyndaRtWord ptr) {
+    return frt_load_bytes((const unsigned char *)(uintptr_t)ptr, sizeof(CalyndaRtWord));
+}
+
+CalyndaRtWord __calynda_deref_sized(CalyndaRtWord ptr, CalyndaRtWord size) {
+    return frt_load_bytes((const unsigned char *)(uintptr_t)ptr, (size_t)size);
+}
+
+void __calynda_store(CalyndaRtWord ptr, CalyndaRtWord value) {
+    frt_store_bytes((unsigned char *)(uintptr_t)ptr, value, sizeof(CalyndaRtWord));
+}
+
+void __calynda_store_sized(CalyndaRtWord ptr, CalyndaRtWord value, CalyndaRtWord size) {
+    frt_store_bytes((unsigned char *)(uintptr_t)ptr, value, (size_t)size);
+}
+
+CalyndaRtWord __calynda_addr(CalyndaRtWord value) {
+    return value;
+}
+
+CalyndaRtWord __calynda_offset(CalyndaRtWord ptr, CalyndaRtWord count) {
+    return ptr + count * sizeof(CalyndaRtWord);
+}
+
+CalyndaRtWord __calynda_offset_stride(CalyndaRtWord ptr, CalyndaRtWord count,
+                                      CalyndaRtWord stride) {
+    return ptr + count * stride;
 }
 
 void __calynda_rt_fence(void) {

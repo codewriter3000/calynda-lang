@@ -157,7 +157,7 @@ bool ae_emit_program_entry_glue_aarch64(AsmEmitContext *context, FILE *out) {
         if (!ae_is_unit_reachable(context, unit_index)) {
             continue;
         }
-        if (unit->kind != LIR_UNIT_LAMBDA) {
+        if (!ae_unit_needs_closure_wrapper(context, unit)) {
             continue;
         }
 
@@ -179,7 +179,8 @@ bool ae_emit_program_entry_glue_aarch64(AsmEmitContext *context, FILE *out) {
             stack_pad = (total_stack % 16 != 0) ? (16 - (total_stack % 16)) : 0;
         }
 
-        if (!ae_emit_line(out,
+        if (!ae_emit_closure_signature(out, unit) ||
+            !ae_emit_line(out,
                        ".globl %s\n"
                        "%s:\n"
                        "    stp x29, x30, [sp, #-32]!\n"

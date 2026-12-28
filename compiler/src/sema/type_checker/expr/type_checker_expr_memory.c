@@ -108,6 +108,21 @@ const TypeCheckInfo *tc_check_memory_operation_expression(TypeChecker *checker,
     TypeCheckInfo info;
     size_t argument_index;
 
+    if (checker->manual_context_depth == 0) {
+        static const char *const op_names[] = {
+            "malloc", "calloc", "realloc", "free", "deref",
+            "addr", "offset", "store", "cleanup", "stackalloc"
+        };
+        size_t kind = (size_t)expression->as.memory_op.kind;
+
+        tc_set_error_at(checker,
+                        expression->source_span,
+                        NULL,
+                        "%s() is only allowed inside a manual { ... } block.",
+                        kind < sizeof(op_names) / sizeof(op_names[0]) ? op_names[kind] : "This memory operation");
+        return NULL;
+    }
+
     for (argument_index = 0;
          argument_index < expression->as.memory_op.arguments.count;
          argument_index++) {
@@ -132,6 +147,9 @@ const TypeCheckInfo *tc_check_memory_operation_expression(TypeChecker *checker,
 
         argument_type = tc_type_check_source_type(argument_info);
         if (!tc_checked_type_is_integral(argument_type) &&
+            !(argument_index == 1 &&
+              expression->as.memory_op.kind == AST_MEMORY_STORE &&
+              tc_checked_type_is_numeric(argument_type)) &&
             !tc_memory_op_allows_pointer_argument(expression, argument_index, argument_type)) {
             char argument_text[64];
 

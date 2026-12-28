@@ -43,14 +43,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -129,7 +130,7 @@ void test_hir_dump_lowers_typed_program_to_normalized_blocks(void) {
 void test_hir_dump_normalizes_exit_and_keeps_external_callable_metadata(void) {
     static const char source[] =
         "import io.stdlib;\n"
-        "void printer = stdlib.print;\n"
+        "var probe = (var target) -> target.size;\n"
         "void disposer = () -> { exit; };\n"
         "start(string[] args) -> { disposer(); return 0; };\n";
     Parser parser;
@@ -154,10 +155,7 @@ void test_hir_dump_normalizes_exit_and_keeps_external_callable_metadata(void) {
 
     dump = hir_dump_program_to_string(&hir_program);
     REQUIRE_TRUE(dump != NULL, "render HIR expansion dump to string");
-    ASSERT_CONTAINS("Binding name=printer type=void final=false callable=(...) -> void",
-                    dump,
-                    "external callable binding keeps callable signature");
-    ASSERT_CONTAINS("Member name=print type=<external> callable=(...) -> <external>",
+    ASSERT_CONTAINS("Member name=size type=<external> callable=(...) -> <external>",
                     dump,
                     "external member expression keeps callable signature");
     ASSERT_CONTAINS("Binding name=disposer type=void final=false callable=() -> void",

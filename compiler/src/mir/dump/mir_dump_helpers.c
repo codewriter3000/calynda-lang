@@ -105,12 +105,7 @@ const char *mir_dump_local_kind_name(MirLocalKind kind) {
 }
 
 const char *mir_dump_type_tag_name(CalyndaRtTypeTag tag) {
-    return tag == CALYNDA_RT_TYPE_VOID ? "void" : tag == CALYNDA_RT_TYPE_BOOL ? "bool"
-        : tag == CALYNDA_RT_TYPE_INT32 ? "int32" : tag == CALYNDA_RT_TYPE_INT64 ? "int64"
-        : tag == CALYNDA_RT_TYPE_STRING ? "string" : tag == CALYNDA_RT_TYPE_ARRAY ? "array"
-        : tag == CALYNDA_RT_TYPE_CLOSURE ? "closure" : tag == CALYNDA_RT_TYPE_EXTERNAL ? "external"
-        : tag == CALYNDA_RT_TYPE_UNION ? "union"
-        : tag == CALYNDA_RT_TYPE_HETERO_ARRAY ? "hetero_array" : "raw_word";
+    return calynda_type_tag_name(tag);
 }
 
 bool mir_dump_type_descriptor(FILE *out, const CalyndaRtTypeDescriptor *type_desc) {

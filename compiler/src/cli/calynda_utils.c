@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "calynda_internal.h"
+#include "native_link.h"
+#include "support.h"
 
 #include <errno.h>
 #include <spawn.h>
@@ -27,50 +29,15 @@ static int calynda_wait_for_child_exit(pid_t child) {
     return -1;
 }
 
+/* Reads a whole file ("-" reads standard input), reporting a failure as a diagnostic. */
 char *calynda_read_entire_file(const char *path) {
-    FILE *file;
-    char *buffer;
-    long size;
-    size_t read_size;
+    const char *problem = NULL;
+    char *text = calynda_read_file(path, &problem);
 
-    file = fopen(path, "rb");
-    if (!file) {
-        fprintf(stderr, "%s: %s\n", path, strerror(errno));
-        return NULL;
+    if (!text) {
+        calynda_report_message(path, "error", "%s", problem);
     }
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fprintf(stderr, "%s: failed to seek: %s\n", path, strerror(errno));
-        fclose(file);
-        return NULL;
-    }
-    size = ftell(file);
-    if (size < 0) {
-        fprintf(stderr, "%s: failed to size file: %s\n", path, strerror(errno));
-        fclose(file);
-        return NULL;
-    }
-    if (fseek(file, 0, SEEK_SET) != 0) {
-        fprintf(stderr, "%s: failed to rewind: %s\n", path, strerror(errno));
-        fclose(file);
-        return NULL;
-    }
-
-    buffer = malloc((size_t)size + 1);
-    if (!buffer) {
-        fprintf(stderr, "%s: out of memory while reading file\n", path);
-        fclose(file);
-        return NULL;
-    }
-    read_size = fread(buffer, 1, (size_t)size, file);
-    fclose(file);
-    if (read_size != (size_t)size) {
-        fprintf(stderr, "%s: failed to read file contents\n", path);
-        free(buffer);
-        return NULL;
-    }
-
-    buffer[size] = '\0';
-    return buffer;
+    return text;
 }
 
 bool calynda_executable_directory(char *buffer, size_t buffer_size) {
@@ -99,15 +66,22 @@ bool calynda_write_temp_file(const char *prefix,
                              const char *contents,
                              char *path_buffer,
                              size_t buffer_size) {
-    char template_path[64];
+    char template_path[512];
+    const char *temp_dir;
     FILE *file;
     int fd;
+    int written;
 
     if (!prefix || !contents || !path_buffer || buffer_size == 0) {
         return false;
     }
 
-    if (snprintf(template_path, sizeof(template_path), "/tmp/%s-XXXXXX", prefix) < 0) {
+    temp_dir = getenv("TMPDIR");
+    if (!temp_dir || temp_dir[0] == '\0') {
+        temp_dir = "/tmp";
+    }
+    written = snprintf(template_path, sizeof(template_path), "%s/%s-XXXXXX", temp_dir, prefix);
+    if (written < 0 || (size_t)written >= sizeof(template_path)) {
         return false;
     }
     fd = mkstemp(template_path);
@@ -139,45 +113,16 @@ int calynda_run_linker(const char *assembly_path,
                        const char *output_path,
                        const TargetDescriptor *target,
                        bool is_boot) {
-    char *boot_argv[] = {
-        (char *)target->linker_command,
-        (char *)"-nostdlib",
-        (char *)"-static",
-        (char *)"-x",
-        (char *)"assembler",
-        (char *)assembly_path,
-        (char *)"-x",
-        (char *)"none",
-        (char *)runtime_object_path,
-        (char *)"-o",
-        (char *)output_path,
-        NULL
-    };
-    char *link_argv[] = {
-        (char *)target->linker_command,
-        (char *)target->linker_flags,
-        (char *)"-pthread",
-        (char *)"-x",
-        (char *)"assembler",
-        (char *)assembly_path,
-        (char *)"-x",
-        (char *)"none",
-        (char *)runtime_object_path,
-        (char *)"-o",
-        (char *)output_path,
-        NULL
-    };
-    char **argv = is_boot ? boot_argv : link_argv;
-    pid_t child;
-    int spawn_error;
+    CalyndaNativeLinkOptions options;
 
-    spawn_error = posix_spawnp(&child, argv[0], NULL, NULL, argv, environ);
-    if (spawn_error != 0) {
-        fprintf(stderr, "%s: %s\n", argv[0], strerror(spawn_error));
-        return -1;
-    }
-
-    return calynda_wait_for_child_exit(child);
+    options.linker_command = target->linker_command;
+    options.linker_flags = target->linker_flags;
+    options.assembly_path = assembly_path;
+    options.runtime_archive_path = runtime_object_path;
+    options.output_path = output_path;
+    options.is_boot = is_boot;
+    options.keep_symbols = calynda_get_global_debug_symbols();
+    return calynda_native_link(&options);
 }
 
 int calynda_run_child_process(const char *path, char *const argv[]) {
@@ -192,51 +137,3 @@ int calynda_run_child_process(const char *path, char *const argv[]) {
 
     return calynda_wait_for_child_exit(child);
 }
-
-/* Returns a pointer into `source` at the start of line `target_line` (1-based).
- * Returns NULL if the line does not exist. */
-static const char *caly_diag_find_line(const char *source, int target_line) {
-    int cur = 1;
-    if (target_line <= 0 || !source) return NULL;
-    while (*source) {
-        if (cur == target_line) return source;
-        if (*source++ == '\n') cur++;
-    }
-    return (cur == target_line) ? source : NULL;
-}
-
-void calynda_print_diagnostic(const char *path, const char *source,
-                               int line, int col_start, int col_end,
-                               const char *kind, const char *message) {
-    const char *line_ptr;
-    int line_len, gutter, i;
-
-    /* Header: path:line:col: kind: message */
-    if (line > 0 && col_start > 0) {
-        fprintf(stderr, "%s:%d:%d: %s: %s\n",
-                path ? path : "?", line, col_start, kind, message);
-    } else if (line > 0) {
-        fprintf(stderr, "%s:%d: %s: %s\n",
-                path ? path : "?", line, kind, message);
-    } else {
-        fprintf(stderr, "%s: %s: %s\n",
-                path ? path : "?", kind, message);
-    }
-
-    if (!source || line <= 0) return;
-
-    /* Gutter width = number of digits in the error line number */
-    gutter = 1;
-    for (i = line; i >= 10; i /= 10) gutter++;
-
-    /* Line before the error */
-    if (line > 1) {
-        line_ptr = caly_diag_find_line(source, line - 1);
-        if (line_ptr) {
-            line_len = 0;
-            while (line_ptr[line_len] && line_ptr[line_len] != '\n') line_len++;
-            fprintf(stderr, " %*d | %.*s\n", gutter, line - 1, line_len, line_ptr);
-        }
-    }
-
-#include "calynda_utils_p2.inc"

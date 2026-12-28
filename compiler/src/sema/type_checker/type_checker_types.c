@@ -1,4 +1,5 @@
 #include "type_checker_internal.h"
+#include "../../surface/builtins.h"
 
 static bool tc_register_owned_array_extent_block(TypeChecker *checker,
                                                  ArrayExtent *array_extents) {
@@ -6,7 +7,7 @@ static bool tc_register_owned_array_extent_block(TypeChecker *checker,
         return false;
     }
 
-    if (!tc_reserve_items((void **)&checker->owned_array_extent_blocks,
+    if (!calynda_reserve_items((void **)&checker->owned_array_extent_blocks,
                           &checker->owned_array_extent_block_capacity,
                           checker->owned_array_extent_block_count + 1,
                           sizeof(*checker->owned_array_extent_blocks))) {
@@ -338,23 +339,14 @@ bool tc_checked_type_is_hetero_array(CheckedType type) {
 bool tc_checked_type_is_num(CheckedType type) {
     return type.kind == CHECKED_TYPE_NAMED &&
            type.name != NULL &&
-           strcmp(type.name, "num") == 0 &&
+           calynda_builtin_is_constraint_type(type.name) &&
            type.array_depth == 0;
 }
 
+/* Alias spellings never reach the checker (the parser resolves them), so
+ * every primitive is already its own canonical form. */
 AstPrimitiveType tc_primitive_canonical(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_BYTE:   return AST_PRIMITIVE_UINT8;
-    case AST_PRIMITIVE_SBYTE:  return AST_PRIMITIVE_INT8;
-    case AST_PRIMITIVE_SHORT:  return AST_PRIMITIVE_INT16;
-    case AST_PRIMITIVE_INT:    return AST_PRIMITIVE_INT32;
-    case AST_PRIMITIVE_UINT:   return AST_PRIMITIVE_UINT32;
-    case AST_PRIMITIVE_LONG:   return AST_PRIMITIVE_INT64;
-    case AST_PRIMITIVE_ULONG:  return AST_PRIMITIVE_UINT64;
-    case AST_PRIMITIVE_FLOAT:  return AST_PRIMITIVE_FLOAT32;
-    case AST_PRIMITIVE_DOUBLE: return AST_PRIMITIVE_FLOAT64;
-    default:                   return primitive;
-    }
+    return primitive;
 }
 
 bool tc_checked_type_equals(CheckedType left, CheckedType right) {
@@ -415,102 +407,70 @@ bool tc_checked_type_is_reference_like(CheckedType type) {
 }
 
 bool tc_primitive_is_float(AstPrimitiveType primitive) {
-    return primitive == AST_PRIMITIVE_FLOAT32 || primitive == AST_PRIMITIVE_FLOAT64;
+    return ast_primitive_is_float(primitive);
 }
 
+/* "Integral" here means usable in arithmetic: integers, floats and char. */
 bool tc_primitive_is_integral(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_SBYTE:
-    case AST_PRIMITIVE_SHORT:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_UINT:
-    case AST_PRIMITIVE_FLOAT:
-    case AST_PRIMITIVE_DOUBLE:
+    switch (ast_primitive_kind(primitive)) {
+    case AST_PRIMITIVE_KIND_SIGNED:
+    case AST_PRIMITIVE_KIND_UNSIGNED:
+    case AST_PRIMITIVE_KIND_FLOAT:
+    case AST_PRIMITIVE_KIND_CHAR:
         return true;
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
+    case AST_PRIMITIVE_KIND_BOOL:
+    case AST_PRIMITIVE_KIND_STRING:
         return false;
     }
-
     return false;
 }
 
+/* Width used to pick the result type of arithmetic; 0 for non-numbers. */
 int tc_primitive_width(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_SBYTE:
-        return 8;
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_SHORT:
-        return 16;
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_UINT:
-    case AST_PRIMITIVE_FLOAT:
-        return 32;
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_DOUBLE:
-        return 64;
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
-        return 0;
-    }
-
-    return 0;
+    return tc_primitive_is_integral(primitive) ? ast_primitive_value_bits(primitive) : 0;
 }
 
+/*
+ * Signedness used to pick the result type of arithmetic. A char counts as
+ * signed: a code point always fits a signed 32-bit integer, so `c + 1` is an
+ * int32 rather than being widened to int64.
+ */
 bool tc_primitive_is_signed(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-    case AST_PRIMITIVE_INT16:
-    case AST_PRIMITIVE_INT32:
-    case AST_PRIMITIVE_INT64:
-    case AST_PRIMITIVE_FLOAT32:
-    case AST_PRIMITIVE_FLOAT64:
-    case AST_PRIMITIVE_CHAR:
-    case AST_PRIMITIVE_SBYTE:
-    case AST_PRIMITIVE_SHORT:
-    case AST_PRIMITIVE_INT:
-    case AST_PRIMITIVE_LONG:
-    case AST_PRIMITIVE_FLOAT:
-    case AST_PRIMITIVE_DOUBLE:
+    switch (ast_primitive_kind(primitive)) {
+    case AST_PRIMITIVE_KIND_SIGNED:
+    case AST_PRIMITIVE_KIND_FLOAT:
+    case AST_PRIMITIVE_KIND_CHAR:
         return true;
-    case AST_PRIMITIVE_UINT8:
-    case AST_PRIMITIVE_UINT16:
-    case AST_PRIMITIVE_UINT32:
-    case AST_PRIMITIVE_UINT64:
-    case AST_PRIMITIVE_BOOL:
-    case AST_PRIMITIVE_STRING:
-    case AST_PRIMITIVE_BYTE:
-    case AST_PRIMITIVE_ULONG:
-    case AST_PRIMITIVE_UINT:
+    case AST_PRIMITIVE_KIND_UNSIGNED:
+    case AST_PRIMITIVE_KIND_BOOL:
+    case AST_PRIMITIVE_KIND_STRING:
         return false;
     }
-
     return false;
 }
-#include "type_checker_types_p2.inc"
+
+AstPrimitiveType tc_signed_primitive_for_width(int width) {
+    if (width <= 8) {
+        return AST_PRIMITIVE_INT8;
+    }
+    if (width <= 16) {
+        return AST_PRIMITIVE_INT16;
+    }
+    if (width <= 32) {
+        return AST_PRIMITIVE_INT32;
+    }
+    return AST_PRIMITIVE_INT64;
+}
+
+AstPrimitiveType tc_unsigned_primitive_for_width(int width) {
+    if (width <= 8) {
+        return AST_PRIMITIVE_UINT8;
+    }
+    if (width <= 16) {
+        return AST_PRIMITIVE_UINT16;
+    }
+    if (width <= 32) {
+        return AST_PRIMITIVE_UINT32;
+    }
+    return AST_PRIMITIVE_UINT64;
+}

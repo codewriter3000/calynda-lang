@@ -20,7 +20,7 @@ static bool mr_normalize_hosted_start_returns(MirBuildContext *context,
         block->terminator.as.return_term.value = mr_invalid_value();
         block->terminator.as.return_term.value.kind = MIR_VALUE_LITERAL;
         block->terminator.as.return_term.value.type =
-            (CheckedType){CHECKED_TYPE_VALUE, AST_PRIMITIVE_INT32, 0, NULL, 0, false};
+            (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_INT32 };
         block->terminator.as.return_term.value.as.literal.kind = AST_LITERAL_INTEGER;
         block->terminator.as.return_term.value.as.literal.text = ast_copy_text("0");
         if (!block->terminator.as.return_term.value.as.literal.text) {
@@ -52,7 +52,7 @@ bool mr_lower_start_unit(MirBuildContext *context,
     unit.kind = MIR_UNIT_START;
     unit.name = ast_copy_text(start_decl->is_boot ? "boot" : "start");
     unit.return_type =
-        (CheckedType){CHECKED_TYPE_VALUE, AST_PRIMITIVE_INT32, 0, NULL, 0, false};
+        (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_INT32 };
     unit.is_boot = start_decl->is_boot;
     if (!unit.name) {
         mr_set_error(context,

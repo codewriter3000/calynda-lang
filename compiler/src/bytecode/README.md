@@ -2,155 +2,81 @@
 
 ## Overview
 
-The bytecode phase generates a portable virtual machine bytecode from the MIR. This is an alternative to native code generation for interpretation or JIT compilation.
+The bytecode module lowers a MIR program into a `BytecodeProgram` for the `portable-v1` target and prints it as text. `calynda bytecode <file.cal>` runs the compiler as far as MIR, lowers it here, and writes the dump to standard output.
 
-## Purpose
+The dump is the only output. There is no bytecode interpreter or runner, no binary file format, and no way to save or load a bytecode program. The instruction set is described in [bytecode_isa.md](../../../bytecode_isa.md).
 
-- Generate portable bytecode for cross-platform execution
-- Enable faster development iteration (interpret instead of compile)
-- Support dynamic loading and hot-swapping
-- Provide foundation for JIT compilation
-- Enable debugging and profiling at bytecode level
+## What It Is For
 
-## Key Components
+- Inspecting a program in a target-independent form that is close to MIR, with symbols, literals and template text interned in one constant pool.
+- Regression tests: the `test_bytecode_dump*` unit tests compare dumps with expected text.
+- A starting point for a portable execution format, should one be built later.
 
-### Files
+## Layout
 
-- **bytecode.c/h**: Bytecode program structure and API
-- **bytecode_instr_types.h**: Bytecode instruction types
-- **bytecode_internal.h**: Internal data structures
-- **bytecode_lower.c**: Main lowering driver (MIR → Bytecode)
-- **bytecode_lower_instr.c**: Instruction lowering
-- **bytecode_constants.c**: Constant pool management
-- **bytecode_memory.c**: Memory management
-- **bytecode_helpers.c**: Helper functions
-- **bytecode_dump.c**: Bytecode visualization
-- **bytecode_dump_instr.c**: Instruction dumping
-- **bytecode_dump_helpers.c**: Dump utilities
-- **bytecode_dump_names.c**: Name formatting
-- **bytecode_dump_internal.h**: Internal dump helpers
+The directory holds the program model, the lowering from MIR, and a `dump/` subdirectory.
 
-## Bytecode Format
+- **`bytecode.h`, `bytecode_instr_types.h`**: The public data model (`BytecodeProgram`, `BytecodeUnit`, `BytecodeBasicBlock`, `BytecodeInstruction`, `BytecodeValue`, `BytecodeConstant`) and the public functions.
+- **`bytecode.c`**: Program initialisation and release, error access and formatting, and `bytecode_build_program`.
+- **`bytecode_lower.c`, `bytecode_lower_instr.c`**: Lowering of MIR units, blocks, instructions and terminators.
+- **`bytecode_constants.c`**: Interning of literal, symbol and text constants, and conversion of MIR values and template parts.
+- **`bytecode_helpers.c`, `bytecode_memory.c`**: Error reporting, unit lookup, type-descriptor constants, union and `arr<?>` construction, and release of instructions, blocks and units.
+- **`bytecode_internal.h`**: Declarations shared by the files above.
+- **`dump/`**: The text dump (`bytecode_dump_program`, `bytecode_dump_program_to_string`) and the name tables it uses.
 
-### Instruction Set
-Calynda bytecode is stack-based with the following categories:
+## Program Shape
 
-#### Stack Operations
-- `PUSH`: Push value onto stack
-- `POP`: Pop value from stack
-- `DUP`: Duplicate top of stack
-- `LOAD_LOCAL`: Load local variable
-- `STORE_LOCAL`: Store to local variable
+A `BytecodeProgram` has a target (`portable-v1`), a constant pool, and one unit for each MIR unit.
 
-#### Arithmetic & Logic
-- `ADD`, `SUB`, `MUL`, `DIV`, `MOD`
-- `AND`, `OR`, `XOR`, `NOT`
-- `SHL`, `SHR` (shift left/right)
-- `EQ`, `NE`, `LT`, `LE`, `GT`, `GE`
+The constant pool holds four kinds of constant: literals, symbols (globals, member names, runtime helper names), template text, and type descriptors for unions and `arr<?>` values.
 
-#### Control Flow
-- `JUMP`: Unconditional jump
-- `JUMP_IF_TRUE`: Conditional jump
-- `JUMP_IF_FALSE`: Conditional jump
-- `CALL`: Function call
-- `RETURN`: Return from function
-- `THROW`: Throw exception
+A unit has a kind (`start`, `binding`, `init` or `lambda`), a name, a return type, its locals (parameters, locals, captures and synthetic locals), a parameter count, a temp count, and a list of basic blocks. A block has a label, a sequence of instructions, and one terminator.
 
-#### Object Operations
-- `NEW_ARRAY`: Create array
-- `LOAD_INDEX`: Array element access
-- `STORE_INDEX`: Array element assignment
-- `LOAD_MEMBER`: Object member access
-- `STORE_MEMBER`: Object member assignment
-- `NEW_CLOSURE`: Create closure
-- `LOAD_CAPTURE`: Access captured variable
+The bytecode is register-style, not stack-based. An operand is a temp, a local, a global, or a constant-pool reference, and an instruction names the temp it writes.
 
-### Constant Pool
-Bytecode files include a constant pool containing:
-- Integer literals
-- Float literals
-- String literals
-- Type descriptors
-- Function names
+## Lowering
 
-### Binary Format
-```
-┌─────────────────────────┐
-│ Header                  │
-│  - Magic: "CALBC"       │
-│  - Version: 1           │
-│  - Target: VM/JIT       │
-├─────────────────────────┤
-│ Constant Pool           │
-│  - Count                │
-│  - Constants[]          │
-├─────────────────────────┤
-│ Units[]                 │
-│  - Name                 │
-│  - Locals count         │
-│  - Bytecode blocks[]    │
-└─────────────────────────┘
+`bytecode_build_program` walks the MIR program and translates each unit, block, instruction and terminator one for one. It does not optimise. Dead-code removal and tail-call rewriting have already happened in MIR.
+
+Calls to runtime helpers stay as `BC_CALL` instructions whose callee is a symbol constant such as `__calynda_rt_stdlib_print1`. Threads, futures, mutexes and atomics are lowered the same way; there are no opcodes specific to them.
+
+A program that contains an `asm` function is rejected, because portable bytecode cannot carry machine code:
+
+```text
+bytecode error: Portable bytecode cannot represent the inline assembly function 'f'. Use 'calynda asm' or 'calynda build' for programs that contain asm functions.
 ```
 
-## Data Structures
+## The Dump
 
-### Bytecode Program
-```c
-typedef struct {
-    BytecodeTargetKind  target;      // VM or JIT
-    BytecodeConstant   *constants;
-    size_t              constant_count;
-    BytecodeUnit       *units;
-    size_t              unit_count;
-} BytecodeProgram;
+For this program:
+
+```cal
+import io.stdlib;
+
+start(string[] args) -> {
+    stdlib.print("hi");
+    return 0;
+};
 ```
 
-### Bytecode Unit
-```c
-typedef struct {
-    char              *name;
-    BytecodeLocal     *locals;
-    size_t             local_count;
-    BytecodeBasicBlock *blocks;
-    size_t             block_count;
-} BytecodeUnit;
+`calynda bytecode` prints a header line, the constant pool, and then each unit with its locals and blocks:
+
+```text
+BytecodeProgram target=portable-v1 constants=3 units=1
+  Constants:
+    c0 symbol "__calynda_rt_stdlib_print1"
+    c1 literal kind=string text="hi"
+    c2 literal kind=integer text="0"
+  Unit name=start kind=start return=int32 params=1 locals=1 temps=1 blocks=1
+    Locals:
+      Local index=0 kind=parameter name=args type=string[] final=false
+    Blocks:
+      Block bb0:
+        BC_CALL t0 <- global(c0:"__calynda_rt_stdlib_print1")(const(c1:string("hi")))
+        BC_RETURN const(c2:integer("0"))
 ```
 
-### Bytecode Instruction
-```c
-typedef struct {
-    BytecodeOpcode  opcode;
-    BytecodeValue   operands[3];
-    // Opcode-specific data...
-} BytecodeInstruction;
-```
-
-## Execution Model
-
-### Stack Machine
-- Operands pushed onto evaluation stack
-- Operations consume from stack, push result
-- Locals accessed by index
-
-### Call Frame
-Each function call creates a frame:
-```
-+------------------+
-| Return address   |
-+------------------+
-| Locals           |
-+------------------+
-| Evaluation stack |
-+------------------+
-```
-
-## Optimizations
-
-Bytecode-level optimizations:
-- **Constant folding**: Evaluate constant expressions at compile-time
-- **Dead code elimination**: Remove unreachable bytecode
-- **Peephole optimization**: Local instruction pattern matching
-- **Jump threading**: Optimize jump chains
+A bytecode program's types point into the type checker's storage, so the checker must outlive the program: dump or use it before `type_checker_free`.
 
 ## Usage
 
@@ -159,48 +85,14 @@ BytecodeProgram bytecode;
 bytecode_program_init(&bytecode);
 
 if (!bytecode_build_program(&bytecode, &mir_program)) {
-    const BytecodeBuildError *error = bytecode_get_error(&bytecode);
-    // Handle error
+    char message[512];
+    bytecode_format_error(bytecode_get_error(&bytecode), message, sizeof(message));
+    /* report message */
 }
 
-// Dump human-readable bytecode
 bytecode_dump_program(stdout, &bytecode);
-
-// Save to file (binary format)
-bytecode_save(&bytecode, "output.calbc");
 
 bytecode_program_free(&bytecode);
 ```
 
-## Interpretation vs Compilation
-
-### Bytecode Interpreter
-- Execute bytecode directly
-- Slower but simple
-- Good for development/debugging
-
-### JIT Compilation
-- Compile bytecode to native code at runtime
-- Fast execution
-- Complex implementation
-
-## Design Notes
-
-- Bytecode is platform-independent
-- Bytecode format is versioned for compatibility
-- Bytecode can be serialized and deserialized
-- Future: Add bytecode verifier for safety
-- Future: Support for bytecode-level debugging
-## Changes in 1.0.0-alpha.8
-
-- No new bytecode opcodes were required. Typed omitted initializers are synthesized before bytecode lowering, and the new warning/advisory surface remains a semantic/CLI concern.
-- MIR-side reachability pruning now removes dead top-level initializers before bytecode/native lowering has to consider them, keeping the portable-v1 ISA unchanged.
-
-## Changes in 1.0.0-alpha.7
-
-- No new bytecode opcodes were required. The alpha.7 `mmio<T>`, `fence()`, `cacheclean()`, and `cachefinal()` surface lowers through the existing helper-call-oriented model.
-- Fixed-size array enforcement remains a semantic-layer responsibility, so the portable-v1 ISA is unchanged for the new extent checks.
-
-## Changes in 1.0.0-alpha.6
-
-- Bytecode lowering follows the MIR changes for `var` parameters, capture-by-reference, and `|var` early-return values. No bytecode opcode additions were required — the new behaviour rides on existing call/return and indirect-load/store instructions.
+`bytecode_dump_program_to_string` returns the same text as a heap-allocated string that the caller frees.

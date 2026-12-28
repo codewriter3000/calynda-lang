@@ -5,10 +5,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "support.h"
 
 /* Shared dynamic array growth helper. */
-bool ast_reserve_items(void **items, size_t *capacity,
-                       size_t needed, size_t item_size);
 
 /* Internal free helpers used across split files. */
 void ast_expression_list_free_internal(AstExpressionList *list);

@@ -8,13 +8,13 @@ bool sd_dump_symbols(SemanticDumpBuilder *builder,
     size_t i;
 
     if (!scope || scope->symbol_count == 0) {
-        if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Symbols: []")) {
+        if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Symbols: []")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
-    if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Symbols:")) {
+    if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Symbols:")) {
         return false;
     }
     if (!sd_builder_finish_line(builder)) {
@@ -27,7 +27,7 @@ bool sd_dump_symbols(SemanticDumpBuilder *builder,
         const Symbol *shadowed;
 
         if (!sd_builder_start_line(builder, indent + 1) ||
-            !sd_builder_appendf(builder,
+            !calynda_text_appendf(builder,
                                 "Symbol name=%s kind=%s declared=",
                                 symbol->name ? symbol->name : "<anonymous>",
                                 symbol_kind_name(symbol->kind))) {
@@ -36,43 +36,43 @@ bool sd_dump_symbols(SemanticDumpBuilder *builder,
         if (!sd_append_ast_type(builder, symbol->declared_type, symbol->is_inferred_type)) {
             return false;
         }
-        if (!sd_builder_append(builder, " type=") ||
+        if (!calynda_text_append(builder, " type=") ||
             !sd_append_effective_symbol_type(builder, symbol, checker)) {
             return false;
         }
         if (info && !sd_append_callable_signature(builder, info)) {
             return false;
         }
-        if (!sd_builder_appendf(builder, " final=%s", symbol->is_final ? "true" : "false")) {
+        if (!calynda_text_appendf(builder, " final=%s", symbol->is_final ? "true" : "false")) {
             return false;
         }
         if (symbol->is_exported) {
-            if (!sd_builder_append(builder, " exported=true")) {
+            if (!calynda_text_append(builder, " exported=true")) {
                 return false;
             }
         }
         if (symbol->is_static) {
-            if (!sd_builder_append(builder, " static=true")) {
+            if (!calynda_text_append(builder, " static=true")) {
                 return false;
             }
         }
         if (symbol->is_internal) {
-            if (!sd_builder_append(builder, " internal=true")) {
+            if (!calynda_text_append(builder, " internal=true")) {
                 return false;
             }
         }
         if (symbol->is_thread_local) {
-            if (!sd_builder_append(builder, " thread_local=true")) {
+            if (!calynda_text_append(builder, " thread_local=true")) {
                 return false;
             }
         }
         if (symbol->kind == SYMBOL_KIND_TYPE_ALIAS) {
-            if (!sd_builder_append(builder, " transparent=true")) {
+            if (!calynda_text_append(builder, " transparent=true")) {
                 return false;
             }
         }
         if (sd_source_span_is_valid(symbol->declaration_span)) {
-            if (!sd_builder_append(builder, " span=") ||
+            if (!calynda_text_append(builder, " span=") ||
                 !sd_builder_append_span(builder, symbol->declaration_span)) {
                 return false;
             }
@@ -80,15 +80,15 @@ bool sd_dump_symbols(SemanticDumpBuilder *builder,
 
         shadowed = sd_find_shadowed_symbol(table, symbol);
         if (shadowed) {
-            if (!sd_builder_append(builder, " shadows=") ||
-                !sd_builder_append(builder, symbol_kind_name(shadowed->kind))) {
+            if (!calynda_text_append(builder, " shadows=") ||
+                !calynda_text_append(builder, symbol_kind_name(shadowed->kind))) {
                 return false;
             }
-            if (shadowed->name && !sd_builder_appendf(builder, " %s", shadowed->name)) {
+            if (shadowed->name && !calynda_text_appendf(builder, " %s", shadowed->name)) {
                 return false;
             }
             if (sd_source_span_is_valid(shadowed->declaration_span)) {
-                if (!sd_builder_append(builder, " at ") ||
+                if (!calynda_text_append(builder, " at ") ||
                     !sd_builder_append_span(builder, shadowed->declaration_span)) {
                     return false;
                 }
@@ -111,13 +111,13 @@ bool sd_dump_resolutions(SemanticDumpBuilder *builder,
     size_t i;
 
     if (!table || !scope || sd_count_resolutions_for_scope(table, scope) == 0) {
-        if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Resolutions: []")) {
+        if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Resolutions: []")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
-    if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Resolutions:")) {
+    if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Resolutions:")) {
         return false;
     }
     if (!sd_builder_finish_line(builder)) {
@@ -139,11 +139,11 @@ bool sd_dump_resolutions(SemanticDumpBuilder *builder,
         }
 
         if (!sd_builder_start_line(builder, indent + 1) ||
-            !sd_builder_appendf(builder, "Resolution name=%s at=", name)) {
+            !calynda_text_appendf(builder, "Resolution name=%s at=", name)) {
             return false;
         }
         if (!sd_builder_append_span(builder, resolution->source_span) ||
-            !sd_builder_append(builder, " -> ") ||
+            !calynda_text_append(builder, " -> ") ||
             !sd_append_symbol_reference(builder, resolution->symbol, checker) ||
             !sd_builder_finish_line(builder)) {
             return false;
@@ -160,13 +160,13 @@ bool sd_dump_unresolved(SemanticDumpBuilder *builder,
     size_t i;
 
     if (!table || !scope || sd_count_unresolved_for_scope(table, scope) == 0) {
-        if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Unresolved: []")) {
+        if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Unresolved: []")) {
             return false;
         }
         return sd_builder_finish_line(builder);
     }
 
-    if (!sd_builder_start_line(builder, indent) || !sd_builder_append(builder, "Unresolved:")) {
+    if (!sd_builder_start_line(builder, indent) || !calynda_text_append(builder, "Unresolved:")) {
         return false;
     }
     if (!sd_builder_finish_line(builder)) {
@@ -188,7 +188,7 @@ bool sd_dump_unresolved(SemanticDumpBuilder *builder,
         }
 
         if (!sd_builder_start_line(builder, indent + 1) ||
-            !sd_builder_appendf(builder, "Unresolved name=%s at=", name) ||
+            !calynda_text_appendf(builder, "Unresolved name=%s at=", name) ||
             !sd_builder_append_span(builder, unresolved->source_span) ||
             !sd_builder_finish_line(builder)) {
             return false;

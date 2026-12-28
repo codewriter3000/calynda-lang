@@ -1,0 +1,4 @@
+// expect-error: must be initialised with a constant
+int32 seed = () -> 4;
+thread_local int32 n = seed();
+start -> n;

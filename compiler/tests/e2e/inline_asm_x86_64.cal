@@ -1,0 +1,6 @@
+// targets: x86_64
+// expect-exit: 7
+int32 add = asm(int32 a, int32 b) -> { mov eax, edi
+ add eax, esi
+ ret };
+start -> add(3, 4);

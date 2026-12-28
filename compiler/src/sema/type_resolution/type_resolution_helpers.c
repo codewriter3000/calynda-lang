@@ -1,28 +1,5 @@
 #include "type_resolution_internal.h"
-
-static bool reserve_items(void **items, size_t *capacity,
-                          size_t needed, size_t item_size) {
-    size_t new_capacity;
-    void *resized;
-
-    if (needed <= *capacity) {
-        return true;
-    }
-
-    new_capacity = (*capacity == 0) ? 8 : *capacity;
-    while (new_capacity < needed) {
-        new_capacity *= 2;
-    }
-
-    resized = realloc(*items, new_capacity * item_size);
-    if (!resized) {
-        return false;
-    }
-
-    *items = resized;
-    *capacity = new_capacity;
-    return true;
-}
+#include "support.h"
 
 static bool parse_array_size_literal(const char *text, unsigned long long *value_out) {
     char *end = NULL;
@@ -46,7 +23,7 @@ static bool parse_array_size_literal(const char *text, unsigned long long *value
 
 static bool tr_register_owned_array_extent_block(TypeResolver *resolver,
                                                  ArrayExtent *array_extents) {
-    if (!reserve_items((void **)&resolver->owned_array_extent_blocks,
+    if (!calynda_reserve_items((void **)&resolver->owned_array_extent_blocks,
                        &resolver->owned_array_extent_block_capacity,
                        resolver->owned_array_extent_block_count + 1,
                        sizeof(*resolver->owned_array_extent_blocks))) {
@@ -91,54 +68,7 @@ static bool tr_allocate_array_extents(TypeResolver *resolver,
 }
 
 const char *tr_primitive_type_name(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_INT8:
-        return "int8";
-    case AST_PRIMITIVE_INT16:
-        return "int16";
-    case AST_PRIMITIVE_INT32:
-        return "int32";
-    case AST_PRIMITIVE_INT64:
-        return "int64";
-    case AST_PRIMITIVE_UINT8:
-        return "uint8";
-    case AST_PRIMITIVE_UINT16:
-        return "uint16";
-    case AST_PRIMITIVE_UINT32:
-        return "uint32";
-    case AST_PRIMITIVE_UINT64:
-        return "uint64";
-    case AST_PRIMITIVE_FLOAT32:
-        return "float32";
-    case AST_PRIMITIVE_FLOAT64:
-        return "float64";
-    case AST_PRIMITIVE_BOOL:
-        return "bool";
-    case AST_PRIMITIVE_CHAR:
-        return "char";
-    case AST_PRIMITIVE_STRING:
-        return "string";
-    case AST_PRIMITIVE_BYTE:
-        return "byte";
-    case AST_PRIMITIVE_SBYTE:
-        return "sbyte";
-    case AST_PRIMITIVE_SHORT:
-        return "short";
-    case AST_PRIMITIVE_INT:
-        return "int";
-    case AST_PRIMITIVE_LONG:
-        return "long";
-    case AST_PRIMITIVE_ULONG:
-        return "ulong";
-    case AST_PRIMITIVE_UINT:
-        return "uint";
-    case AST_PRIMITIVE_FLOAT:
-        return "float";
-    case AST_PRIMITIVE_DOUBLE:
-        return "double";
-    }
-
-    return "unknown";
+    return ast_primitive_type_name(primitive);
 }
 
 ResolvedType tr_resolved_type_invalid(void) {
@@ -274,7 +204,7 @@ void tr_set_error_at(TypeResolver *resolver,
 bool tr_append_type_entry(TypeResolver *resolver,
                           const AstType *type_ref,
                           ResolvedType type) {
-    if (!reserve_items((void **)&resolver->type_entries,
+    if (!calynda_reserve_items((void **)&resolver->type_entries,
                        &resolver->type_capacity,
                        resolver->type_count + 1,
                        sizeof(*resolver->type_entries))) {
@@ -292,7 +222,7 @@ bool tr_append_type_entry(TypeResolver *resolver,
 bool tr_append_cast_entry(TypeResolver *resolver,
                           const AstExpression *cast_expression,
                           ResolvedType target_type) {
-    if (!reserve_items((void **)&resolver->cast_entries,
+    if (!calynda_reserve_items((void **)&resolver->cast_entries,
                        &resolver->cast_capacity,
                        resolver->cast_count + 1,
                        sizeof(*resolver->cast_entries))) {
@@ -310,7 +240,7 @@ bool tr_append_cast_entry(TypeResolver *resolver,
 bool tr_append_alias_entry(TypeResolver *resolver,
                            const char *name,
                            const AstTypeAliasDecl *decl) {
-    if (!reserve_items((void **)&resolver->alias_entries,
+    if (!calynda_reserve_items((void **)&resolver->alias_entries,
                        &resolver->alias_capacity,
                        resolver->alias_count + 1,
                        sizeof(*resolver->alias_entries))) {

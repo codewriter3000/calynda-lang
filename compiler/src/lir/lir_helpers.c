@@ -153,7 +153,7 @@ LirUnitKind lr_unit_kind_from_mir(MirUnitKind kind) {
 }
 
 bool lr_append_unit(LirProgram *program, LirUnit unit) {
-    if (!lr_reserve_items((void **)&program->units,
+    if (!calynda_reserve_items((void **)&program->units,
                           &program->unit_capacity,
                           program->unit_count + 1,
                           sizeof(*program->units))) {
@@ -165,7 +165,7 @@ bool lr_append_unit(LirProgram *program, LirUnit unit) {
 }
 
 bool lr_append_slot(LirUnit *unit, LirSlot slot) {
-    if (!lr_reserve_items((void **)&unit->slots,
+    if (!calynda_reserve_items((void **)&unit->slots,
                           &unit->slot_capacity,
                           unit->slot_count + 1,
                           sizeof(*unit->slots))) {
@@ -177,7 +177,7 @@ bool lr_append_slot(LirUnit *unit, LirSlot slot) {
 }
 
 bool lr_append_block(LirUnit *unit, LirBasicBlock block) {
-    if (!lr_reserve_items((void **)&unit->blocks,
+    if (!calynda_reserve_items((void **)&unit->blocks,
                           &unit->block_capacity,
                           unit->block_count + 1,
                           sizeof(*unit->blocks))) {
@@ -189,7 +189,7 @@ bool lr_append_block(LirUnit *unit, LirBasicBlock block) {
 }
 
 bool lr_append_instruction(LirBasicBlock *block, LirInstruction instruction) {
-    if (!lr_reserve_items((void **)&block->instructions,
+    if (!calynda_reserve_items((void **)&block->instructions,
                           &block->instruction_capacity,
                           block->instruction_count + 1,
                           sizeof(*block->instructions))) {

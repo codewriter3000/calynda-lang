@@ -1,4 +1,4 @@
-import { BUILTIN_TYPES, KEYWORDS, PRIMITIVE_TYPES } from '../knowledge/keywords';
+import { BUILTIN_FUNCTIONS, BUILTIN_TYPES, KEYWORDS, MEMORY_OPERATIONS, PRIMITIVE_TYPES } from '../knowledge/keywords';
 
 export interface CompleteInput {
   code: string;
@@ -31,6 +31,18 @@ export function getCompletions(input: CompleteInput): CompletionItem[] {
   for (const t of BUILTIN_TYPES) {
     if (t.startsWith(prefix)) {
       items.push({ label: t, kind: 'type', detail: 'built-in type' });
+    }
+  }
+
+  for (const name of BUILTIN_FUNCTIONS) {
+    if (prefix !== '' && name.startsWith(prefix)) {
+      items.push({ label: name, kind: 'identifier', detail: 'built-in function' });
+    }
+  }
+
+  for (const name of MEMORY_OPERATIONS) {
+    if (prefix !== '' && name.startsWith(prefix)) {
+      items.push({ label: name, kind: 'identifier', detail: 'memory operation (manual blocks only)' });
     }
   }
 

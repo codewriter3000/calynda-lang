@@ -1,0 +1,10 @@
+// expect-stdout: [q, 8, s, 5, tail] char int32 string q 10
+import io.stdlib;
+start -> {
+    arr<?> mixed = [8, "s"];
+    arr<?> a = mixed + 5;
+    arr<?> b = 'q' + a;
+    arr<?> c = b + "tail";
+    stdlib.print(`${c} ${typeof(c[0])} ${typeof(c[3])} ${typeof(c[4])} ${car(c)} ${int32(c[3]) * 2}`);
+    return 0;
+};

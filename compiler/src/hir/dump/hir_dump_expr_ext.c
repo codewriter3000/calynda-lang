@@ -97,19 +97,8 @@ bool hir_dump_expression_ext(FILE *out, const HirExpression *expression, int ind
         {
             const char *op_name;
             size_t mem_i;
-            switch (expression->as.memory_op.kind) {
-            case HIR_MEMORY_MALLOC:  op_name = "malloc";  break;
-            case HIR_MEMORY_CALLOC:  op_name = "calloc";  break;
-            case HIR_MEMORY_REALLOC: op_name = "realloc"; break;
-            case HIR_MEMORY_FREE:    op_name = "free";    break;
-            case HIR_MEMORY_DEREF:   op_name = "deref";   break;
-            case HIR_MEMORY_ADDR:    op_name = "addr";    break;
-            case HIR_MEMORY_OFFSET:  op_name = "offset";  break;
-            case HIR_MEMORY_STORE:   op_name = "store";   break;
-            case HIR_MEMORY_CLEANUP: op_name = "cleanup"; break;
-            case HIR_MEMORY_STACKALLOC: op_name = "stackalloc"; break;
-            default:                 op_name = "unknown"; break;
-            }
+            /* HirMemoryOpKind mirrors AstMemoryOpKind (see hir_expr_types.h). */
+            op_name = ast_memory_op_name((AstMemoryOpKind)expression->as.memory_op.kind);
             fprintf(out, "MemoryOp op=%s type=", op_name);
             if (!hir_dump_write_checked_type(out, expression->type)) {
                 return false;

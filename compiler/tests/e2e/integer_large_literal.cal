@@ -1,0 +1,7 @@
+// expect-stdout: 9223372036854775807
+import io.stdlib;
+start -> {
+    int64 l = 9223372036854775807;
+    stdlib.print(`${l}`);
+    return 0;
+};

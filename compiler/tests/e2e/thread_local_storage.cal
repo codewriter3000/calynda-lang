@@ -1,0 +1,9 @@
+// expect-stdout: 5
+import io.stdlib;
+thread_local int32 counter = 5;
+start -> {
+    Thread t = spawn () -> { counter = 9; };
+    t.join();
+    stdlib.print(`${counter}`);
+    return 0;
+};

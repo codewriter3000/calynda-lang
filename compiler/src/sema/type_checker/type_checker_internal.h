@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "support.h"
 
 typedef enum {
     BLOCK_CONTEXT_LAMBDA = 0,
@@ -26,8 +27,6 @@ typedef struct {
 } BlockContext;
 
 /* type_checker_names.c */
-bool tc_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size);
 const char *tc_primitive_type_name(AstPrimitiveType primitive);
 const char *tc_binary_operator_name(AstBinaryOperator operator);
 const char *tc_assignment_operator_name(AstAssignmentOperator operator);
@@ -121,6 +120,11 @@ CheckedType tc_checked_type_from_ast_type(TypeChecker *checker, const AstType *t
 CheckedType tc_checked_type_from_cast_target(TypeChecker *checker,
                                              const AstExpression *expression);
 bool tc_checked_type_assignable(CheckedType target, CheckedType source);
+bool tc_integer_literal_type(const char *text, CheckedType *out);
+bool tc_check_integer_conversion(TypeChecker *checker,
+                                 CheckedType target,
+                                 CheckedType source,
+                                 const AstExpression *source_expression);
 bool tc_merge_types_for_inference(CheckedType left, CheckedType right,
                                   CheckedType *merged);
 bool tc_merge_return_types(CheckedType left, CheckedType right,
@@ -236,5 +240,8 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                                               const AstExpression *expression);
 const TypeCheckInfo *tc_check_memory_operation_expression(TypeChecker *checker,
                                                           const AstExpression *expression);
+
+const char *tc_stdlib_builtin_name(TypeChecker *checker, const AstExpression *expression);
+bool tc_require_direct_stdlib_call(TypeChecker *checker, const AstExpression *expression);
 
 #endif /* CALYNDA_TYPE_CHECKER_INTERNAL_H */

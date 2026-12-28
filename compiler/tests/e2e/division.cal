@@ -1,0 +1,12 @@
+// expect-stdout: 3 2 8 1 5 -3
+import io.stdlib;
+
+int32 d = 4;
+
+start -> {
+    int32 a = 17;
+    int32 z = 5;
+    uint32 u = 17;
+    stdlib.print(`${a / z} ${a % z} ${a / 2} ${a % d} ${u / 3} ${-a / z}`);
+    return 0;
+};

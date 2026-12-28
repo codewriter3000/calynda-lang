@@ -1,0 +1,12 @@
+// expect-stdout: 40
+// expect-stdout: b
+// expect-stdout: 8
+import io.stdlib.{print};
+import io.stdlib as std;
+
+start -> {
+    print(40);
+    std.print("b");
+    (std.print)(`${8}`);
+    return 0;
+};

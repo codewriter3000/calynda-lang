@@ -76,7 +76,7 @@ size_t bc_intern_text_constant(BytecodeBuildContext *context,
         }
     }
 
-    if (!bc_reserve_items((void **)&context->program->constants,
+    if (!calynda_reserve_items((void **)&context->program->constants,
                           &context->program->constant_capacity,
                           context->program->constant_count + 1,
                           sizeof(*context->program->constants))) {
@@ -129,7 +129,7 @@ size_t bc_intern_literal_constant(BytecodeBuildContext *context,
         }
     }
 
-    if (!bc_reserve_items((void **)&context->program->constants,
+    if (!calynda_reserve_items((void **)&context->program->constants,
                           &context->program->constant_capacity,
                           context->program->constant_count + 1,
                           sizeof(*context->program->constants))) {

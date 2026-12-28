@@ -26,12 +26,14 @@ typedef enum {
     RUNTIME_ABI_ARG_INDEX_VALUE,
     RUNTIME_ABI_ARG_ELEMENT_COUNT,
     RUNTIME_ABI_ARG_ELEMENT_PACK,
+    RUNTIME_ABI_ARG_ELEMENT_TYPE_TAG,
     RUNTIME_ABI_ARG_TEMPLATE_PART_COUNT,
     RUNTIME_ABI_ARG_TEMPLATE_PART_PACK,
     RUNTIME_ABI_ARG_STORE_VALUE,
     RUNTIME_ABI_ARG_THROW_VALUE,
     RUNTIME_ABI_ARG_SOURCE_VALUE,
     RUNTIME_ABI_ARG_TARGET_TYPE_TAG,
+    RUNTIME_ABI_ARG_SOURCE_TYPE_TAG,
     RUNTIME_ABI_ARG_TYPE_DESCRIPTOR,
     RUNTIME_ABI_ARG_VARIANT_TAG,
     RUNTIME_ABI_ARG_PAYLOAD_VALUE,
@@ -39,7 +41,7 @@ typedef enum {
     RUNTIME_ABI_ARG_ELEMENT_TAG_PACK,
     RUNTIME_ABI_ARG_THREAD_VALUE,
     RUNTIME_ABI_ARG_MUTEX_VALUE,
-    /* Future / Atomic arg roles (alpha.2) */
+    /* Future / Atomic arg roles */
     RUNTIME_ABI_ARG_FUTURE_VALUE,
     RUNTIME_ABI_ARG_ATOMIC_VALUE,
     RUNTIME_ABI_ARG_ATOMIC_NEW_VALUE,
@@ -79,6 +81,14 @@ const char *runtime_abi_pack_kind_name(RuntimeAbiPackKind kind);
 const char *runtime_abi_return_kind_name(RuntimeAbiReturnKind kind);
 
 bool runtime_abi_format_type_tag(CheckedType type, char *buffer, size_t buffer_size);
+/*
+ * The runtime type-tag name for a value of static type `type`, derived from
+ * the type's structure (aliases canonicalised). Used wherever the compiler
+ * tells the runtime what kind of value it is passing.
+ */
+const char *runtime_abi_value_type_name(CheckedType type);
+/* Formats "type(<runtime_abi_value_type_name>)". */
+bool runtime_abi_format_value_type_tag(CheckedType type, char *buffer, size_t buffer_size);
 
 bool runtime_abi_dump_surface(FILE *out, CodegenTargetKind target);
 char *runtime_abi_dump_surface_to_string(CodegenTargetKind target);

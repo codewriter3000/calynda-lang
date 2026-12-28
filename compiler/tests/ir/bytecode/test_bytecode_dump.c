@@ -35,14 +35,15 @@ static int tests_failed = 0;
 } while (0)
 
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 
@@ -105,6 +106,7 @@ static void test_bytecode_dump_lowers_init_start_and_lambda_units(void) {
         "    var values = [seed, 2, 3];\n"
         "    var render = (int32 x) -> `value ${x}`;\n"
         "    stdlib.print(render(values[1]));\n"
+        "    var count = args.length;\n"
         "    return values[0];\n"
         "};\n";
     char *dump;
@@ -246,4 +248,22 @@ static void test_bytecode_dump_lowers_type_query_builtins(void) {
                     "type query helpers intern canonical static type metadata");
     free(dump);
 }
-#include "test_bytecode_dump_p2.inc"
+
+int main(void) {
+    printf("Running bytecode dump tests...\n\n");
+
+    RUN_TEST(test_bytecode_dump_lowers_init_start_and_lambda_units);
+    RUN_TEST(test_bytecode_dump_records_throw_literals);
+    RUN_TEST(test_bytecode_dump_lowers_union_new_instructions);
+    RUN_TEST(test_bytecode_dump_lowers_hetero_array_literals);
+    RUN_TEST(test_bytecode_dump_lowers_hetero_array_index_reads);
+    RUN_TEST(test_bytecode_dump_lowers_union_tag_and_payload_access);
+    RUN_TEST(test_bytecode_dump_lowers_type_query_builtins);
+
+    printf("\n========================================\n");
+    printf("  Total: %d  |  Passed: %d  |  Failed: %d\n",
+           tests_run, tests_passed, tests_failed);
+    printf("========================================\n");
+
+    return tests_failed > 0 ? 1 : 0;
+}

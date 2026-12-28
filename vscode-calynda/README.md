@@ -1,6 +1,6 @@
 # Calynda Syntax
 
-Minimal VS Code extension for the current Calynda alpha.8 syntax surface.
+Minimal VS Code extension that provides syntax highlighting and language configuration for Calynda.
 
 ## What it provides
 
@@ -8,7 +8,7 @@ Minimal VS Code extension for the current Calynda alpha.8 syntax surface.
 - Line and block comment support
 - Bracket and quote auto-closing
 - Syntax highlighting for:
-  - keywords and modifiers, including `spawn`
+  - keywords and modifiers, including `spawn` and `thread_local`
   - primitive and built-in types, including `num`, `Thread`, `Mutex`, `Future<T>`, and `Atomic<T>`
   - tagged unions, `arr<?>`, `ptr<T>`, `mmio<T>`, `layout`, and manual-memory syntax
   - untyped `var` and `|var` parameters
@@ -33,21 +33,22 @@ If you want a `.vsix` package:
 2. From this folder, run: `vsce package`
 3. Install the generated `.vsix` in VS Code
 
-## Notes
+## How the grammar is maintained
 
-The grammar is based on the canonical language definition in `../compiler/calynda.ebnf` plus the tokenizer behavior in `../compiler/src/tokenizer/tokenizer.h`.
-## Changes in 1.0.0-alpha.8
+The keyword, type, alias and builtin word lists in `syntaxes/calynda.tmLanguage.json` are generated from the compiler. Do not edit them by hand. After the compiler's language surface changes, build the compiler and run:
 
-- The grammar now catches up to the current compiler surface instead of the old 0.4-era subset. Highlighting covers `spawn`, the `><` swap operator, current built-in threading types, generic declaration sites, untyped `var` / `|var` parameters, and numeric literals with underscore separators.
-- Runtime-backed builtins such as `fence`, `cacheclean`, `cachefinal`, `typeof`, `isarray`, and `issametype` are highlighted as built-in call identifiers rather than language keywords.
-- The syntax package continues to track the canonical compiler grammar/tokenizer behaviour rather than a frozen release subset.
+```sh
+node scripts/sync-grammar.mjs
+```
 
-## Changes in 1.0.0-alpha.7
+The script reads `calynda surface` (from `CALYNDA_BIN`, or `../compiler/build/calynda`) and rewrites the word lists and the version in `package.json`. `node scripts/sync-grammar.mjs --check` fails if anything is out of date.
 
-- Highlighting now covers `mmio`, `num`, `thread_local`, `type`, and the low-level barrier/cache builtin names used by the current alpha.7 surface.
-- The syntax package continues to track the canonical compiler grammar/tokenizer behaviour rather than a frozen 0.4 subset.
+```sh
+node scripts/test-grammar.mjs
+```
 
-## Changes in 1.0.0-alpha.6
+This checks operator scoping in the grammar, for example that `==`, `!=`, `<=`, `>=`, `<<` and `>>` are each highlighted as one operator, and that the generated word lists get the right scopes.
 
-- Highlighting for the new `var` parameter modifier, the `|var` early-return parameter form, and the built-in generic types `num` and `arr<?>` (the latter was already partially supported and is now treated consistently).
-- The grammar continues to track `compiler/calynda.ebnf`; the recent EBNF addition is a new `Parameter` alternative for untyped parameters.
+The names of the memory operations (`malloc`, `free`, `deref`, `store`, `offset`, `addr`, `cleanup`, `stackalloc`, `calloc`, `realloc`) are not reserved words. They are highlighted only where they are called.
+
+The rest of the grammar follows the language definition in `../compiler/calynda.ebnf`.

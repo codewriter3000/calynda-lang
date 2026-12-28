@@ -27,7 +27,7 @@ static bool scan_directory(CarArchive *archive, const char *base_dir,
     dir = opendir(base_dir);
     if (!dir) {
         snprintf(archive->error_message, sizeof(archive->error_message),
-                 "cannot open directory: %s", base_dir);
+                 "cannot open directory: %.180s", base_dir);
         archive->has_error = true;
         return false;
     }
@@ -77,7 +77,7 @@ static bool scan_directory(CarArchive *archive, const char *base_dir,
             if (!f) {
                 snprintf(archive->error_message,
                          sizeof(archive->error_message),
-                         "cannot open file: %s", fullpath);
+                         "cannot open file: %.180s", fullpath);
                 archive->has_error = true;
                 closedir(dir);
                 return false;
@@ -91,7 +91,7 @@ static bool scan_directory(CarArchive *archive, const char *base_dir,
                 fclose(f);
                 snprintf(archive->error_message,
                          sizeof(archive->error_message),
-                         "cannot determine size: %s", fullpath);
+                         "cannot determine size: %.180s", fullpath);
                 archive->has_error = true;
                 closedir(dir);
                 return false;
@@ -103,7 +103,7 @@ static bool scan_directory(CarArchive *archive, const char *base_dir,
                 fclose(f);
                 snprintf(archive->error_message,
                          sizeof(archive->error_message),
-                         "out of memory reading: %s", fullpath);
+                         "out of memory reading: %.180s", fullpath);
                 archive->has_error = true;
                 closedir(dir);
                 return false;
@@ -115,7 +115,7 @@ static bool scan_directory(CarArchive *archive, const char *base_dir,
                 fclose(f);
                 snprintf(archive->error_message,
                          sizeof(archive->error_message),
-                         "read error: %s", fullpath);
+                         "read error: %.180s", fullpath);
                 archive->has_error = true;
                 closedir(dir);
                 return false;
@@ -146,7 +146,7 @@ bool car_archive_add_directory(CarArchive *archive, const char *directory) {
 
     if (stat(directory, &st) != 0 || !S_ISDIR(st.st_mode)) {
         snprintf(archive->error_message, sizeof(archive->error_message),
-                 "not a directory: %s", directory);
+                 "not a directory: %.180s", directory);
         archive->has_error = true;
         return false;
     }

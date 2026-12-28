@@ -1,0 +1,11 @@
+// expect-stdout: before
+// expect-exit: 70
+// expect-runtime-error: Unhandled throw: boom
+import io.stdlib;
+int32 f = (int32 n) -> { throw "boom"; return n; };
+start -> {
+    stdlib.print("before");
+    int32 r = f(1);
+    stdlib.print("after");
+    return 0;
+};

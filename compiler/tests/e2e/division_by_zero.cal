@@ -1,0 +1,7 @@
+// expect-exit: 70
+// expect-runtime-error: division by zero
+start -> {
+    int32 a = 7;
+    int32 z = 0;
+    return a / z;
+};

@@ -1,0 +1,8 @@
+// expect-stdout: abcdef
+import io.stdlib;
+start -> {
+    string s = "abc";
+    string t = s + "def";
+    stdlib.print(t);
+    return 0;
+};

@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include "diagnostic.h"
 
 typedef struct MachineInstruction MachineInstruction;
 typedef struct MachineBlock MachineBlock;
@@ -32,6 +33,8 @@ struct MachineStaticArrayElement {
 struct MachineStaticArrayObject {
     MachineStaticArrayElement *elements;
     size_t                    element_count;
+    /* runtime_abi_value_type_name of one element (a static string). */
+    const char               *element_type_name;
 };
 
 struct MachineStaticArrayBinding {
@@ -47,9 +50,66 @@ struct MachineFrameSlot {
     bool         is_final;
 };
 
+/* The instruction set: see machine_opcodes.def. */
+typedef enum {
+#define MACHINE_OPCODE(id, text) MACHINE_OP_##id,
+#include "machine_opcodes.def"
+#undef MACHINE_OPCODE
+    MACHINE_OPCODE_COUNT
+} MachineOpcode;
+
+/* The mnemonic an opcode is written with. */
+const char *machine_opcode_name(MachineOpcode opcode);
+/* Finds the opcode for the first `length` bytes of `mnemonic`. */
+bool machine_opcode_from_name(const char *mnemonic, size_t length, MachineOpcode *opcode);
+
+/*
+ * What an operand is. Back ends switch over this; none of them reads the
+ * operand's spelling to find out.
+ */
+typedef enum {
+    MACHINE_OPERAND_REGISTER = 0,    /* text: a register of the target */
+    MACHINE_OPERAND_IMMEDIATE,       /* text: a decimal integer */
+    MACHINE_OPERAND_FRAME,           /* text: the name of a frame slot */
+    MACHINE_OPERAND_SPILL,           /* index: spill slot */
+    MACHINE_OPERAND_HELPER,          /* index: helper slot */
+    MACHINE_OPERAND_ARG_IN,          /* index: incoming stack argument */
+    MACHINE_OPERAND_ARG_OUT,         /* index: outgoing stack argument */
+    MACHINE_OPERAND_CAPTURE,         /* index: captured variable of a closure */
+    MACHINE_OPERAND_GLOBAL,          /* text: a global's name; its storage */
+    MACHINE_OPERAND_CODE,            /* text: a unit's name; its address as a value */
+    MACHINE_OPERAND_SYMBOL,          /* text: a name passed to the runtime as bytes */
+    MACHINE_OPERAND_TEXT,            /* text: quoted bytes */
+    MACHINE_OPERAND_STRING,          /* text: quoted; a string object */
+    MACHINE_OPERAND_TYPE_DESCRIPTOR, /* text: the descriptor's fields */
+    MACHINE_OPERAND_TEMPLATE_TAG,    /* text: "text" or "value:<type>" */
+    MACHINE_OPERAND_TYPE_TAG,        /* text: a type name; its runtime tag */
+    MACHINE_OPERAND_BLOCK,           /* text: a block label of the same unit */
+    MACHINE_OPERAND_CALL_TARGET,     /* text: a unit or runtime function to call */
+    MACHINE_OPERAND_CONDITION        /* text: an AArch64 condition code */
+} MachineOperandKind;
+
+typedef struct {
+    MachineOperandKind kind;
+    char              *text;
+    size_t             index;
+} MachineOperand;
+
 struct MachineInstruction {
+    MachineOpcode   opcode;
+    MachineOperand *operands;
+    size_t          operand_count;
+    /* The instruction as written in dumps, "<mnemonic> <operands>". */
     char *text;
 };
+
+bool machine_register_is_valid(TargetKind target, const char *name);
+void machine_operands_free(MachineOperand *operands, size_t count);
+/* Reads the operands of one instruction. On failure `problem` says why. */
+bool machine_parse_operands(TargetKind target, MachineOpcode opcode,
+                            const char *operand_text,
+                            MachineOperand **operands_out, size_t *count_out,
+                            char *problem, size_t problem_size);
 
 struct MachineBlock {
     char               *label;
@@ -65,6 +125,8 @@ struct MachineUnit {
     bool          is_exported;
     bool          is_static;
     size_t        parameter_count;
+    /* Static type of each parameter, for the closure signature. */
+    CheckedType  *parameter_types;
     MachineFrameSlot *frame_slots;
     size_t        frame_slot_count;
     size_t        spill_slot_count;
@@ -79,18 +141,22 @@ struct MachineUnit {
     bool          is_boot;
 };
 
+typedef CalyndaDiagnostic MachineBuildError;
+
+/* A thread_local top-level binding: its global name and the constant every
+ * thread's copy starts with (the word as it is held at run time). */
 typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} MachineBuildError;
+    char     *global_name;
+    long long initial_bits;
+} MachineThreadLocal;
 
 typedef struct {
     CodegenTargetKind        target;
     const TargetDescriptor  *target_desc;
     MachineUnit             *units;
     size_t                   unit_count;
+    MachineThreadLocal      *thread_locals;
+    size_t                   thread_local_count;
     MachineStaticArrayObject *static_array_objects;
     size_t                    static_array_object_count;
     size_t                    static_array_object_capacity;

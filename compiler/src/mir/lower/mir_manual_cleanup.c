@@ -77,7 +77,7 @@ bool mr_register_manual_cleanup(MirUnitBuildContext *context,
         return false;
     }
     cleanup.source_span = source_span;
-    if (!mr_reserve_items((void **)&context->deferred_cleanups,
+    if (!calynda_reserve_items((void **)&context->deferred_cleanups,
                           &context->deferred_cleanup_capacity,
                           context->deferred_cleanup_count + 1,
                           sizeof(*context->deferred_cleanups))) {
@@ -149,7 +149,7 @@ static bool mr_emit_cleanup_range(MirUnitBuildContext *context, size_t start_cou
 }
 bool mr_enter_manual_scope(MirUnitBuildContext *context,
                            AstSourceSpan source_span) {
-    if (!mr_reserve_items((void **)&context->manual_cleanup_markers,
+    if (!calynda_reserve_items((void **)&context->manual_cleanup_markers,
                           &context->manual_cleanup_capacity,
                           context->manual_cleanup_depth + 1,
                           sizeof(*context->manual_cleanup_markers))) {

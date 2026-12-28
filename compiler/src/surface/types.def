@@ -1,0 +1,90 @@
+/*
+ * types.def: the one definition of Calynda's value types.
+ *
+ * Every table that used to list these by hand (runtime tag names, primitive
+ * names, widths, signedness, the alias spellings) is generated from this
+ * file. To add or change a type, edit it here and nowhere else.
+ *
+ * Include it with one or more of the macros below defined; sections whose
+ * macro is not defined expand to nothing.
+ */
+
+/*
+ * Runtime type tags: what a compiled program tells the runtime about a
+ * value's type.
+ *
+ *   CALYNDA_TYPE_TAG(ID, number, "name", is_scalar)
+ *
+ * `number` is part of the ABI between generated code and the runtime
+ * archives, so existing numbers never change: append new tags at the end.
+ * A scalar tag is a plain number in its word and is never dereferenced.
+ */
+#ifdef CALYNDA_TYPE_TAG
+CALYNDA_TYPE_TAG(VOID,          0, "void",         0)
+CALYNDA_TYPE_TAG(BOOL,          1, "bool",         1)
+CALYNDA_TYPE_TAG(INT32,         2, "int32",        1)
+CALYNDA_TYPE_TAG(INT64,         3, "int64",        1)
+CALYNDA_TYPE_TAG(STRING,        4, "string",       0)
+CALYNDA_TYPE_TAG(ARRAY,         5, "array",        0)
+CALYNDA_TYPE_TAG(CLOSURE,       6, "closure",      0)
+CALYNDA_TYPE_TAG(EXTERNAL,      7, "external",     0)
+CALYNDA_TYPE_TAG(RAW_WORD,      8, "raw_word",     0)
+CALYNDA_TYPE_TAG(UNION,         9, "union",        0)
+CALYNDA_TYPE_TAG(HETERO_ARRAY, 10, "hetero_array", 0)
+CALYNDA_TYPE_TAG(INT8,         11, "int8",         1)
+CALYNDA_TYPE_TAG(INT16,        12, "int16",        1)
+CALYNDA_TYPE_TAG(UINT8,        13, "uint8",        1)
+CALYNDA_TYPE_TAG(UINT16,       14, "uint16",       1)
+CALYNDA_TYPE_TAG(UINT32,       15, "uint32",       1)
+CALYNDA_TYPE_TAG(UINT64,       16, "uint64",       1)
+CALYNDA_TYPE_TAG(CHAR,         17, "char",         1)
+CALYNDA_TYPE_TAG(FLOAT32,      18, "float32",      1)
+CALYNDA_TYPE_TAG(FLOAT64,      19, "float64",      1)
+#endif
+
+/*
+ * Primitive types of the language.
+ *
+ *   CALYNDA_PRIMITIVE(ID, "spelling", KIND, value_bits, memory_bytes)
+ *
+ * ID names both AST_PRIMITIVE_<ID> and the runtime tag CALYNDA_RT_TYPE_<ID>.
+ * KIND is SIGNED, UNSIGNED, FLOAT, BOOL, CHAR or STRING.
+ * value_bits is the width arithmetic wraps to; memory_bytes is what
+ * sizeof, deref and store use.
+ *
+ * A char holds a Unicode code point, so its value is 32 bits wide, but it
+ * occupies one byte in manual memory, like the bytes of a string.
+ */
+#ifdef CALYNDA_PRIMITIVE
+CALYNDA_PRIMITIVE(INT8,    "int8",    SIGNED,    8, 1)
+CALYNDA_PRIMITIVE(INT16,   "int16",   SIGNED,   16, 2)
+CALYNDA_PRIMITIVE(INT32,   "int32",   SIGNED,   32, 4)
+CALYNDA_PRIMITIVE(INT64,   "int64",   SIGNED,   64, 8)
+CALYNDA_PRIMITIVE(UINT8,   "uint8",   UNSIGNED,  8, 1)
+CALYNDA_PRIMITIVE(UINT16,  "uint16",  UNSIGNED, 16, 2)
+CALYNDA_PRIMITIVE(UINT32,  "uint32",  UNSIGNED, 32, 4)
+CALYNDA_PRIMITIVE(UINT64,  "uint64",  UNSIGNED, 64, 8)
+CALYNDA_PRIMITIVE(FLOAT32, "float32", FLOAT,    32, 4)
+CALYNDA_PRIMITIVE(FLOAT64, "float64", FLOAT,    64, 8)
+CALYNDA_PRIMITIVE(BOOL,    "bool",    BOOL,      1, 1)
+CALYNDA_PRIMITIVE(CHAR,    "char",    CHAR,     32, 1)
+CALYNDA_PRIMITIVE(STRING,  "string",  STRING,   64, 8)
+#endif
+
+/*
+ * Alias spellings. Each is another way to write the primitive it names; the
+ * parser replaces it, and nothing after the parser knows it existed.
+ *
+ *   CALYNDA_TYPE_ALIAS("spelling", TOKEN_ID, PRIMITIVE_ID)
+ */
+#ifdef CALYNDA_TYPE_ALIAS
+CALYNDA_TYPE_ALIAS("sbyte",  SBYTE,  INT8)
+CALYNDA_TYPE_ALIAS("short",  SHORT,  INT16)
+CALYNDA_TYPE_ALIAS("int",    INT,    INT32)
+CALYNDA_TYPE_ALIAS("long",   LONG,   INT64)
+CALYNDA_TYPE_ALIAS("byte",   BYTE,   UINT8)
+CALYNDA_TYPE_ALIAS("uint",   UINT,   UINT32)
+CALYNDA_TYPE_ALIAS("ulong",  ULONG,  UINT64)
+CALYNDA_TYPE_ALIAS("float",  FLOAT,  FLOAT32)
+CALYNDA_TYPE_ALIAS("double", DOUBLE, FLOAT64)
+#endif

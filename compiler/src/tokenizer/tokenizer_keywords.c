@@ -10,68 +10,20 @@ typedef struct {
 } Keyword;
 
 static const Keyword keywords[] = {
-    {"package",  TOK_PACKAGE},
-    {"import",   TOK_IMPORT},
-    {"start",    TOK_START},
-    {"boot",     TOK_BOOT},
-    {"var",      TOK_VAR},
-    {"public",   TOK_PUBLIC},
-    {"private",  TOK_PRIVATE},
-    {"final",    TOK_FINAL},
-    {"void",     TOK_VOID},
-    {"return",   TOK_RETURN},
-    {"exit",     TOK_EXIT},
-    {"throw",    TOK_THROW},
-    {"true",     TOK_TRUE},
-    {"false",    TOK_FALSE},
-    {"null",     TOK_NULL},
-    {"export",   TOK_EXPORT},
-    {"as",       TOK_AS},
-    {"internal", TOK_INTERNAL},
-    {"static",   TOK_STATIC},
-    {"thread_local", TOK_THREAD_LOCAL},
-    {"union",    TOK_UNION},
-    {"type",     TOK_TYPE},
-    {"manual",   TOK_MANUAL},
-    {"arr",      TOK_ARR},
-    {"ptr",      TOK_PTR},
-    {"mmio",     TOK_MMIO},
-    {"malloc",   TOK_MALLOC},
-    {"calloc",   TOK_CALLOC},
-    {"realloc",  TOK_REALLOC},
-    {"free",     TOK_FREE},
-    {"deref",    TOK_DEREF},
-    {"addr",     TOK_ADDR},
-    {"offset",   TOK_OFFSET},
-    {"store",    TOK_STORE},
-    {"cleanup",  TOK_CLEANUP},
-    {"stackalloc", TOK_STACKALLOC},
-    {"layout",   TOK_LAYOUT},
-    {"checked",  TOK_CHECKED},
-    {"asm",      TOK_ASM},
-    {"spawn",    TOK_SPAWN},
-    {"int8",     TOK_INT8},
-    {"int16",    TOK_INT16},
-    {"int32",    TOK_INT32},
-    {"int64",    TOK_INT64},
-    {"uint8",    TOK_UINT8},
-    {"uint16",   TOK_UINT16},
-    {"uint32",   TOK_UINT32},
-    {"uint64",   TOK_UINT64},
-    {"float32",  TOK_FLOAT32},
-    {"float64",  TOK_FLOAT64},
-    {"bool",     TOK_BOOL},
-    {"char",     TOK_CHAR},
-    {"string",   TOK_STRING},
-    {"byte",     TOK_BYTE},
-    {"sbyte",    TOK_SBYTE},
-    {"short",    TOK_SHORT},
-    {"int",      TOK_INT},
-    {"long",     TOK_LONG},
-    {"ulong",    TOK_ULONG},
-    {"uint",     TOK_UINT},
-    {"float",    TOK_FLOAT},
-    {"double",   TOK_DOUBLE},
+    /* Reserved words come from surface/keywords.def. */
+#define CALYNDA_KEYWORD(spelling, id, category, summary) {spelling, TOK_##id},
+#include "../surface/keywords.def"
+#undef CALYNDA_KEYWORD
+    /* Reserved only where they are called; see tokenizer_scan_identifier. */
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) {name, TOK_##id},
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+    /* Type names and their alias spellings come from surface/types.def. */
+#define CALYNDA_PRIMITIVE(id, spelling, kind, value_bits, memory_bytes) {spelling, TOK_##id},
+#define CALYNDA_TYPE_ALIAS(spelling, token_id, primitive_id) {spelling, TOK_##token_id},
+#include "../surface/types.def"
+#undef CALYNDA_PRIMITIVE
+#undef CALYNDA_TYPE_ALIAS
     {NULL, TOK_EOF}
 };
 
@@ -83,6 +35,17 @@ static TokenType check_keyword(const char *start, size_t len) {
         }
     }
     return TOK_IDENTIFIER;
+}
+
+static bool is_memory_op_token(TokenType type) {
+    switch (type) {
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) case TOK_##id:
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+        return true;
+    default:
+        return false;
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -98,5 +61,17 @@ Token tokenizer_scan_identifier(Tokenizer *t, const char *start,
     if (len == 1 && start[0] == '_')
         return make_token(t, TOK_UNDERSCORE, start, line, col);
     TokenType type = check_keyword(start, len);
+    /* A memory operation's name is only special when it is called, so that
+     * `offset`, `store` or `free` can still name variables and members. */
+    if (is_memory_op_token(type)) {
+        const char *next = t->current;
+
+        while (*next == ' ' || *next == '\t') {
+            next++;
+        }
+        if (*next != '(') {
+            type = TOK_IDENTIFIER;
+        }
+    }
     return make_token(t, type, start, line, col);
 }

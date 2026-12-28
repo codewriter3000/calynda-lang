@@ -1,0 +1,23 @@
+// expect-stdout: [1, 2, 3] [a, b] [true, false] [x, y]
+// expect-stdout: [[1, 2], [3, 4]] [18446744073709551615, 1] [] [2, 3, 5]
+// expect-stdout: [1, two, true, c, [1, 2, 3]]
+// expect-stdout: [2, 3]
+// expect-stdout: [1, 2, 3]
+import io.stdlib;
+final int32[] PRIMES = [2, 3, 5];
+start -> {
+    int32[] xs = [1, 2, 3];
+    string[] names = ["a", "b"];
+    bool[] flags = [true, false];
+    char[] cs = ['x', 'y'];
+    int32[][] grid = [[1, 2], [3, 4]];
+    uint64[] big = [18446744073709551615, 1];
+    int32[] none = cdr(cdr(cdr(xs)));
+    arr<?> mixed = [1, "two", true, 'c', xs];
+    stdlib.print(`${xs} ${names} ${flags} ${cs}`);
+    stdlib.print(`${grid} ${big} ${none} ${PRIMES}`);
+    stdlib.print(mixed);
+    stdlib.print(cdr(xs));
+    stdlib.print(xs);
+    return 0;
+};

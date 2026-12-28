@@ -1,0 +1,29 @@
+// Narrow values read through typed pointers keep their sign.
+// expect-stdout: -1 -300 -70000 200 true
+import io.stdlib;
+start -> {
+    int8 a = 0;
+    int16 b = 0;
+    int32 c = 0;
+    uint8 d = 0;
+    manual {
+        ptr<int8> p8 = malloc(8);
+        ptr<int16> p16 = malloc(8);
+        ptr<int32> p32 = malloc(8);
+        ptr<uint8> u8 = malloc(8);
+        store(p8, -1);
+        store(p16, -300);
+        store(p32, -70000);
+        store(u8, 200);
+        a = deref(p8);
+        b = deref(p16);
+        c = deref(p32);
+        d = deref(u8);
+        free(p8);
+        free(p16);
+        free(p32);
+        free(u8);
+    };
+    stdlib.print(`${a} ${b} ${c} ${d} ${a < 0}`);
+    return 0;
+};

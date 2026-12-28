@@ -1,0 +1,5 @@
+// expect-error: does not fit in 64 bits
+start -> {
+    int64 x = 99999999999999999999;
+    return 0;
+};

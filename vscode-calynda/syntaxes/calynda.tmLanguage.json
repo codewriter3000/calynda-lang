@@ -223,15 +223,19 @@
       "patterns": [
         {
           "name": "keyword.control.calynda",
-          "match": "\\b(?:package|import|start|boot|return|exit|throw|union|manual|checked|layout|asm|malloc|calloc|realloc|free|deref|store|offset|addr|cleanup|stackalloc|spawn)\\b"
+          "match": "\\b(?:package|import|export|as|start|boot|union|type|layout|asm|return|exit|throw|manual|spawn)\\b"
         },
         {
           "name": "storage.modifier.calynda",
-          "match": "\\b(?:export|public|private|final|static|internal|thread_local|var)\\b"
+          "match": "\\b(?:public|private|internal|static|final|thread_local|checked|var)\\b"
         },
         {
           "name": "keyword.other.calynda",
-          "match": "\\b(?:as|type|arr|ptr|mmio)\\b"
+          "match": "\\b(?:arr|ptr|mmio)\\b"
+        },
+        {
+          "name": "keyword.other.memory.calynda",
+          "match": "\\b(?:malloc|calloc|realloc|free|deref|addr|offset|store|cleanup|stackalloc)\\b(?=\\s*\\()"
         },
         {
           "name": "variable.language.discard.calynda",
@@ -243,7 +247,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.calynda",
-          "match": "\\b(?:fence|cacheclean|cachefinal|car|cdr|typeof|isint|isfloat|isbool|isstring|isarray|issametype)\\b"
+          "match": "\\b(?:typeof|isint|isfloat|isbool|isstring|isarray|issametype|car|cdr|fence|cacheclean|cachefinal)\\b"
         }
       ]
     },
@@ -251,7 +255,7 @@
       "patterns": [
         {
           "name": "storage.type.primitive.calynda",
-          "match": "\\b(?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|byte|sbyte|short|int|long|ulong|uint|float|double|num)\\b"
+          "match": "\\b(?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|sbyte|short|int|long|byte|uint|ulong|float|double|num)\\b"
         },
         {
           "name": "storage.type.builtin.calynda",
@@ -285,7 +289,7 @@
         },
         {
           "name": "constant.language.null.calynda",
-          "match": "\\bnull\\b"
+          "match": "\\b(?:null)\\b"
         }
       ]
     },
@@ -326,7 +330,7 @@
               "name": "entity.name.variable.calynda"
             }
           },
-          "match": "\\b((?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|byte|sbyte|short|int|long|ulong|uint|float|double|num|Thread|Mutex|Future|Atomic|arr|ptr|mmio|[A-Z][A-Za-z0-9_]*)(?:\\s*<[^\\r\\n]+>)?(?:\\s*\\[[^\\]\\r\\n]*\\])*)\\s*(\\.\\.\\.)?\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?==)"
+          "match": "\\b((?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|sbyte|short|int|long|byte|uint|ulong|float|double|num|Thread|Mutex|Future|Atomic|arr|ptr|mmio|[A-Z][A-Za-z0-9_]*)(?:\\s*<[^\\r\\n]+>)?(?:\\s*\\[[^\\]\\r\\n]*\\])*)\\s*(\\.\\.\\.)?\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?==)"
         },
         {
           "captures": {
@@ -351,7 +355,7 @@
               "name": "variable.parameter.calynda"
             }
           },
-          "match": "(?<=\\(|,)\\s*((?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|byte|sbyte|short|int|long|ulong|uint|float|double|num|Thread|Mutex|Future|Atomic|arr|ptr|mmio|[A-Z][A-Za-z0-9_]*)(?:\\s*<[^\\r\\n]+>)?(?:\\s*\\[[^\\]\\r\\n]*\\])*)\\s*(\\.\\.\\.)?\\s*([A-Za-z_][A-Za-z0-9_]*)"
+          "match": "(?<=\\(|,)\\s*((?:void|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|bool|char|string|sbyte|short|int|long|byte|uint|ulong|float|double|num|Thread|Mutex|Future|Atomic|arr|ptr|mmio|[A-Z][A-Za-z0-9_]*)(?:\\s*<[^\\r\\n]+>)?(?:\\s*\\[[^\\]\\r\\n]*\\])*)\\s*(\\.\\.\\.)?\\s*([A-Za-z_][A-Za-z0-9_]*)"
         }
       ]
     },
@@ -366,8 +370,8 @@
     "operators": {
       "patterns": [
         {
-          "name": "keyword.operator.assignment.calynda",
-          "match": "(?:<<=|>>=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|=)"
+          "name": "keyword.operator.assignment.compound.calynda",
+          "match": "(?:<<=|>>=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=)"
         },
         {
           "name": "keyword.operator.arrow.calynda",
@@ -382,16 +386,36 @@
           "match": "\\.\\.\\."
         },
         {
-          "name": "keyword.operator.logical.calynda",
-          "match": "(?:\\|\\||&&|!)"
+          "name": "keyword.operator.comparison.calynda",
+          "match": "(?:==|!=|<=|>=)"
         },
         {
-          "name": "keyword.operator.comparison.calynda",
-          "match": "(?:==|!=|<=|>=|><|<|>)"
+          "name": "keyword.operator.swap.calynda",
+          "match": "><"
+        },
+        {
+          "name": "keyword.operator.logical.calynda",
+          "match": "(?:\\|\\||&&)"
+        },
+        {
+          "name": "keyword.operator.bitwise.shift.calynda",
+          "match": "(?:<<|>>)"
         },
         {
           "name": "keyword.operator.bitwise.calynda",
-          "match": "(?:~&|~\\^|<<|>>|\\||&|\\^|~)"
+          "match": "(?:~&|~\\^|\\||&|\\^|~)"
+        },
+        {
+          "name": "keyword.operator.comparison.calynda",
+          "match": "(?:<|>)"
+        },
+        {
+          "name": "keyword.operator.logical.calynda",
+          "match": "!"
+        },
+        {
+          "name": "keyword.operator.assignment.calynda",
+          "match": "="
         },
         {
           "name": "keyword.operator.arithmetic.calynda",

@@ -1,0 +1,8 @@
+// expect-stdout: 10 3
+import io.stdlib;
+start -> {
+    int32[] xs = [1, 2, 3];
+    xs[0] = 10;
+    stdlib.print(`${xs[0]} ${xs.length}`);
+    return 0;
+};

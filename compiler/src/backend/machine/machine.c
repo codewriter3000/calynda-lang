@@ -29,6 +29,10 @@ void machine_program_free(MachineProgram *program) {
     for (i = 0; i < program->static_array_binding_count; i++) {
         free(program->static_array_bindings[i].global_name);
     }
+    for (i = 0; i < program->thread_local_count; i++) {
+        free(program->thread_locals[i].global_name);
+    }
+    free(program->thread_locals);
     free(program->units);
     free(program->static_array_objects);
     free(program->static_array_bindings);
@@ -93,6 +97,175 @@ bool machine_format_error(const MachineBuildError *error,
     return written >= 0 && (size_t)written < buffer_size;
 }
 
+/* ---- thread_local bindings ---------------------------------------------- */
+
+typedef struct {
+    bool      is_float;
+    double    float_value;
+    long long integer_value;
+} McConstant;
+
+/* Evaluates the constant a thread_local binding is initialised with. The
+ * type checker has already limited it to a literal, possibly negated. */
+static bool mc_evaluate_constant(const HirExpression *expression, McConstant *constant) {
+    unsigned long long unsigned_value = 0;
+    unsigned long code_point = 0;
+
+    if (!expression) {
+        return false;
+    }
+    switch (expression->kind) {
+    case HIR_EXPR_LITERAL:
+        switch (expression->as.literal.kind) {
+        case AST_LITERAL_INTEGER:
+            if (!ast_parse_integer_literal(expression->as.literal.as.text, &unsigned_value)) {
+                return false;
+            }
+            constant->is_float = false;
+            constant->integer_value = (long long)unsigned_value;
+            return true;
+        case AST_LITERAL_FLOAT: {
+            char digits[128];
+            size_t length = 0;
+            const char *source = expression->as.literal.as.text;
+
+            for (; source && *source && length + 1 < sizeof(digits); source++) {
+                if (*source != '_') {
+                    digits[length++] = *source;
+                }
+            }
+            digits[length] = '\0';
+            constant->is_float = true;
+            constant->float_value = strtod(digits, NULL);
+            return true;
+        }
+        case AST_LITERAL_BOOL:
+            constant->is_float = false;
+            constant->integer_value = expression->as.literal.as.bool_value ? 1 : 0;
+            return true;
+        case AST_LITERAL_CHAR:
+            if (!mc_decode_char_literal(expression->as.literal.as.text, &code_point)) {
+                return false;
+            }
+            constant->is_float = false;
+            constant->integer_value = (long long)code_point;
+            return true;
+        default:
+            return false;
+        }
+    case HIR_EXPR_UNARY:
+        if (!mc_evaluate_constant(expression->as.unary.operand, constant)) {
+            return false;
+        }
+        if (expression->as.unary.operator == AST_UNARY_OP_NEGATE) {
+            if (constant->is_float) {
+                constant->float_value = -constant->float_value;
+            } else {
+                constant->integer_value =
+                    (long long)(0ULL - (unsigned long long)constant->integer_value);
+            }
+            return true;
+        }
+        return expression->as.unary.operator == AST_UNARY_OP_PLUS;
+    case HIR_EXPR_CAST:
+        return mc_evaluate_constant(expression->as.cast.expression, constant);
+    default:
+        return false;
+    }
+}
+
+/* The word a constant occupies when held as a value of `type`. */
+static long long mc_constant_bits(McConstant constant, CheckedType type) {
+    long long bits = 0;
+
+    if (type.kind == CHECKED_TYPE_VALUE && ast_primitive_is_float(type.primitive)) {
+        double value = constant.is_float ? constant.float_value
+                                         : (double)constant.integer_value;
+
+        if (type.primitive == AST_PRIMITIVE_FLOAT32) {
+            value = (double)(float)value;
+        }
+        memcpy(&bits, &value, sizeof(bits));
+        return bits;
+    }
+    bits = constant.is_float ? (long long)constant.float_value : constant.integer_value;
+    if (type.kind == CHECKED_TYPE_VALUE) {
+        int width = ast_primitive_value_bits(type.primitive);
+
+        if (type.primitive == AST_PRIMITIVE_BOOL) {
+            return bits != 0;
+        }
+        if (width > 0 && width < 64) {
+            unsigned long long mask = (1ULL << width) - 1ULL;
+            unsigned long long low = (unsigned long long)bits & mask;
+
+            if (ast_primitive_kind(type.primitive) == AST_PRIMITIVE_KIND_SIGNED &&
+                (low >> (width - 1)) != 0) {
+                low |= ~mask;
+            }
+            bits = (long long)low;
+        }
+    }
+    return bits;
+}
+
+static bool mc_collect_thread_locals(MachineBuildContext *context) {
+    const HirProgram *hir_program = context->hir_program;
+    size_t count = 0;
+    size_t i;
+
+    if (!hir_program) {
+        return true;
+    }
+    for (i = 0; i < hir_program->top_level_count; i++) {
+        const HirTopLevelDecl *decl = hir_program->top_level_decls[i];
+
+        if (decl->kind == HIR_TOP_LEVEL_BINDING && decl->as.binding.symbol &&
+            decl->as.binding.symbol->is_thread_local) {
+            count++;
+        }
+    }
+    if (count == 0) {
+        return true;
+    }
+    context->program->thread_locals = calloc(count, sizeof(*context->program->thread_locals));
+    if (!context->program->thread_locals) {
+        mc_set_error(context, (AstSourceSpan){0}, NULL,
+                     "Out of memory while recording thread_local bindings.");
+        return false;
+    }
+    for (i = 0; i < hir_program->top_level_count; i++) {
+        const HirTopLevelDecl *decl = hir_program->top_level_decls[i];
+        const Symbol *symbol;
+        MachineThreadLocal *entry;
+        McConstant constant;
+
+        if (decl->kind != HIR_TOP_LEVEL_BINDING || !decl->as.binding.symbol ||
+            !decl->as.binding.symbol->is_thread_local) {
+            continue;
+        }
+        symbol = decl->as.binding.symbol;
+        memset(&constant, 0, sizeof(constant));
+        if (!mc_evaluate_constant(decl->as.binding.initializer, &constant)) {
+            mc_set_error(context, decl->as.binding.source_span, NULL,
+                         "thread_local binding '%s' must be initialised with a constant.",
+                         decl->as.binding.name);
+            return false;
+        }
+        entry = &context->program->thread_locals[context->program->thread_local_count];
+        entry->global_name = ast_copy_text(symbol->qualified_name ? symbol->qualified_name
+                                                                  : decl->as.binding.name);
+        entry->initial_bits = mc_constant_bits(constant, decl->as.binding.type);
+        if (!entry->global_name) {
+            mc_set_error(context, (AstSourceSpan){0}, NULL,
+                         "Out of memory while recording thread_local bindings.");
+            return false;
+        }
+        context->program->thread_local_count++;
+    }
+    return true;
+}
+
 bool machine_build_program(MachineProgram *program,
                            const LirProgram *lir_program,
                            const CodegenProgram *codegen_program,
@@ -114,6 +287,9 @@ bool machine_build_program(MachineProgram *program,
     context.lir_program = lir_program;
     context.codegen_program = codegen_program;
     context.hir_program = hir_program;
+    if (!mc_collect_thread_locals(&context)) {
+        return false;
+    }
 
     lir_error = lir_get_error(lir_program);
     if (lir_error != NULL) {

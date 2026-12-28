@@ -96,7 +96,7 @@ static char *read_stream_contents(FILE *stream) {
 static void test_semantic_dump_program_to_string(void) {
     static const char source[] =
         "package sample.app;\n"
-        "import core.math;\n"
+        "import io.stdlib as math;\n"
         "int32 add = (int32 left, int32 right) -> left + right;\n"
         "start(string[] args) -> {\n"
         "    var math = 1;\n"
@@ -107,7 +107,7 @@ static void test_semantic_dump_program_to_string(void) {
         "SemanticProgram\n"
         "  Package: name=app qualified=sample.app type=<external> span=1:16\n"
         "  Imports:\n"
-        "    Import name=math qualified=core.math type=<external> span=2:13\n"
+        "    Import name=math qualified=io.stdlib type=<external> span=2:11\n"
         "  Scopes:\n"
         "    Scope kind=program\n"
         "      Symbols:\n"
@@ -132,7 +132,7 @@ static void test_semantic_dump_program_to_string(void) {
         "          Children:\n"
         "            Scope kind=block statements=3\n"
         "              Symbols:\n"
-        "                Symbol name=math kind=local declared=var type=int32 final=false span=5:9 shadows=import math at 2:13\n"
+        "                Symbol name=math kind=local declared=var type=int32 final=false span=5:9 shadows=import math at 2:11\n"
         "                Symbol name=total kind=local declared=var type=int32 final=false span=6:9\n"
         "              Resolutions:\n"
         "                Resolution name=add at=6:17 -> top-level binding add type=int32 callable=(int32, int32) -> int32\n"
@@ -241,4 +241,23 @@ static void test_semantic_dump_shows_type_alias_symbol(void) {
     ASSERT_TRUE(strstr(dump, "transparent=true") != NULL,
                 "semantic dump shows transparent alias flag");
 
-#include "test_semantic_dump_p2.inc"
+    free(dump);
+    type_checker_free(&checker);
+    symbol_table_free(&symbols);
+    ast_program_free(&program);
+    parser_free(&parser);
+}
+
+int main(void) {
+    printf("Running semantic dump tests...\n");
+
+    RUN_TEST(test_semantic_dump_program_to_string);
+    RUN_TEST(test_semantic_dump_program_to_file_with_unresolved_identifier);
+    RUN_TEST(test_semantic_dump_shows_type_alias_symbol);
+
+    printf("\nSemantic dump tests run: %d\n", tests_run);
+    printf("Passed: %d\n", tests_passed);
+    printf("Failed: %d\n", tests_failed);
+
+    return (tests_failed == 0) ? 0 : 1;
+}

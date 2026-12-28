@@ -162,12 +162,11 @@ void test_mir_dump_lowers_arrays_assignments_members_and_templates(void) {
         "        t2 = index local(1:values)[int32(1)]\n"
         "        t3 = binary + temp(1) temp(2)\n"
         "        store index local(1:values)[int32(0)] <- temp(3)\n"
-        "        t4 = member global(stdlib).print\n"
+        "        t6 = index local(1:values)[int32(0)]\n"
+        "        t5 = template(text(value ), value(temp(6)), text())\n"
+        "        t4 = call global(__calynda_rt_stdlib_print1)(temp(5))\n"
         "        t7 = index local(1:values)[int32(0)]\n"
-        "        t6 = template(text(value ), value(temp(7)), text())\n"
-        "        t5 = call temp(4)(temp(6))\n"
-        "        t8 = index local(1:values)[int32(0)]\n"
-        "        return temp(8)\n";
+        "        return temp(7)\n";
     Parser parser;
     AstProgram ast_program;
     SymbolTable symbols;

@@ -43,14 +43,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -63,7 +64,7 @@ void test_hir_dump_covers_templates_casts_arrays_assignments_and_nested_lambdas(
     static const char source[] =
         "start(string[] args) -> {\n"
         "    var values = [1, 2, 3];\n"
-        "    var chooser = (bool flag) -> flag ? values[1] : int32(3.5);\n"
+        "    var chooser = (bool flag) -> flag ? values[1] : int32(3);\n"
         "    var render = (int32 x) -> `value ${chooser(true) + ((int32 y) -> y + x)(1)}`;\n"
         "    values[0] = chooser(false);\n"
         "    return chooser(true);\n"

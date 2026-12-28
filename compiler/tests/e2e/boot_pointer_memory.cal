@@ -1,0 +1,26 @@
+// A boot program reads and writes memory through ptr<T> at an address it
+// chooses: deref, store, offset and addr need no hosted runtime.
+// targets: x86_64
+// expect-exit: 42
+int64 scratch = asm() -> {
+    lea rax, [rsp - 4096]
+    ret
+};
+
+int32 leave = asm(int32 code) -> {
+    mov eax, 60
+    syscall
+};
+
+boot -> {
+    manual {
+        ptr<int32> first = addr(scratch());
+        ptr<int32> second = offset(first, 1);
+        ptr<int8> small = addr(scratch() + 64);
+        store(first, 40);
+        store(second, 3);
+        store(small, -1);
+        leave(deref(first) + deref(second) + deref(small));
+    };
+    return 0;
+};

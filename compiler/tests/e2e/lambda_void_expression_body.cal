@@ -1,0 +1,12 @@
+// A lambda whose body is a call with no result returns nothing.
+// expect-stdout: 7
+import io.stdlib;
+start -> {
+    manual {
+        ptr<int32> p = malloc(8);
+        cleanup(p, (ptr<int32> q) -> free(q));
+        store(p, 7);
+        stdlib.print(deref(p));
+    };
+    return 0;
+};

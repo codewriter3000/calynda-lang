@@ -1,4 +1,5 @@
 #include "mir_internal.h"
+#include "builtins.h"
 
 const HirUnionDecl *mr_find_hir_union_decl(const MirBuildContext *build,
                                            const char *union_name) {
@@ -24,14 +25,18 @@ CalyndaRtTypeTag mr_checked_type_to_runtime_tag(CheckedType type) {
             return CALYNDA_RT_TYPE_ARRAY;
         }
         switch (type.primitive) {
-        case AST_PRIMITIVE_BOOL:   return CALYNDA_RT_TYPE_BOOL;
-        case AST_PRIMITIVE_STRING: return CALYNDA_RT_TYPE_STRING;
-        case AST_PRIMITIVE_INT64:
-        case AST_PRIMITIVE_UINT64: return CALYNDA_RT_TYPE_INT64;
-        default:                   return CALYNDA_RT_TYPE_INT32;
+#define CALYNDA_PRIMITIVE(id, spelling, kind, value_bits, memory_bytes) \
+        case AST_PRIMITIVE_##id: return CALYNDA_RT_TYPE_##id;
+#include "../surface/types.def"
+#undef CALYNDA_PRIMITIVE
         }
+        return CALYNDA_RT_TYPE_RAW_WORD;
     }
     if (type.kind == CHECKED_TYPE_NAMED) {
+        /* `num` is an integer widened to 64 bits. */
+        if (type.name && type.array_depth == 0 && calynda_builtin_is_constraint_type(type.name)) {
+            return CALYNDA_RT_TYPE_INT64;
+        }
         return type.name && strcmp(type.name, "arr") == 0
             ? CALYNDA_RT_TYPE_HETERO_ARRAY : CALYNDA_RT_TYPE_UNION;
     }
@@ -64,30 +69,6 @@ bool mr_find_hir_union_variant(const MirBuildContext *build,
         }
     }
     return false;
-}
-
-bool mr_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size) {
-    void *resized;
-    size_t new_capacity;
-
-    if (*capacity >= needed) {
-        return true;
-    }
-
-    new_capacity = (*capacity == 0) ? 4 : *capacity;
-    while (new_capacity < needed) {
-        new_capacity *= 2;
-    }
-
-    resized = realloc(*items, new_capacity * item_size);
-    if (!resized) {
-        return false;
-    }
-
-    *items = resized;
-    *capacity = new_capacity;
-    return true;
 }
 
 bool mr_source_span_is_valid(AstSourceSpan span) {
@@ -129,7 +110,7 @@ void mr_set_error(MirBuildContext *context,
 }
 
 bool mr_append_unit(MirProgram *program, MirUnit unit) {
-    if (!mr_reserve_items((void **)&program->units,
+    if (!calynda_reserve_items((void **)&program->units,
                        &program->unit_capacity,
                        program->unit_count + 1,
                        sizeof(*program->units))) {
@@ -141,7 +122,7 @@ bool mr_append_unit(MirProgram *program, MirUnit unit) {
 }
 
 bool mr_append_local(MirUnit *unit, MirLocal local) {
-    if (!mr_reserve_items((void **)&unit->locals,
+    if (!calynda_reserve_items((void **)&unit->locals,
                        &unit->local_capacity,
                        unit->local_count + 1,
                        sizeof(*unit->locals))) {
@@ -153,7 +134,7 @@ bool mr_append_local(MirUnit *unit, MirLocal local) {
 }
 
 bool mr_append_block(MirUnit *unit, MirBasicBlock block) {
-    if (!mr_reserve_items((void **)&unit->blocks,
+    if (!calynda_reserve_items((void **)&unit->blocks,
                        &unit->block_capacity,
                        unit->block_count + 1,
                        sizeof(*unit->blocks))) {
@@ -165,7 +146,7 @@ bool mr_append_block(MirUnit *unit, MirBasicBlock block) {
 }
 
 bool mr_append_instruction(MirBasicBlock *block, MirInstruction instruction) {
-    if (!mr_reserve_items((void **)&block->instructions,
+    if (!calynda_reserve_items((void **)&block->instructions,
                        &block->instruction_capacity,
                        block->instruction_count + 1,
                        sizeof(*block->instructions))) {

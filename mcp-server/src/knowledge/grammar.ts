@@ -1,5 +1,2 @@
-import { GRAMMAR_STRUCTURE } from './grammar-structure';
-import { GRAMMAR_EXPRESSIONS } from './grammar-expressions';
-import { GRAMMAR_LITERALS } from './grammar-literals';
-
-export const CALYNDA_GRAMMAR = GRAMMAR_STRUCTURE + GRAMMAR_EXPRESSIONS + GRAMMAR_LITERALS;
+// The grammar is compiler/calynda.ebnf; this package does not keep its own.
+export { CALYNDA_GRAMMAR } from './generated/grammar';

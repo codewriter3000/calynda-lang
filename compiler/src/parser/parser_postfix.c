@@ -114,7 +114,7 @@ AstExpression *parse_postfix_expression(Parser *parser) {
             member->source_span = expression->source_span;
             member->as.member.target = expression;
             member->as.member.member =
-                parser_consume_identifier(parser, "Expected member name after '.'.");
+                parser_consume_member_name(parser, "Expected member name after '.'.");
             if (!member->as.member.member) {
                 ast_expression_free(member);
                 return NULL;

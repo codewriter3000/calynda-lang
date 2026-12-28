@@ -1,4 +1,5 @@
 #include "symbol_table.h"
+#include "../../surface/builtins.h"
 #include "symbol_table_internal.h"
 
 #include <stdlib.h>
@@ -46,23 +47,9 @@ bool st_analyze_expression(SymbolTable *table, const AstExpression *expression,
                 return st_resolutions_append(table, expression, scope, resolved, NULL);
             }
 
-            if (expression->as.identifier &&
-                (strcmp(expression->as.identifier, "Mutex") == 0 ||
-                 strcmp(expression->as.identifier, "Thread") == 0 ||
-                 strcmp(expression->as.identifier, "Future") == 0 ||
-                 strcmp(expression->as.identifier, "Atomic") == 0 ||
-                 strcmp(expression->as.identifier, "cacheclean") == 0 ||
-                 strcmp(expression->as.identifier, "cachefinal") == 0 ||
-                 strcmp(expression->as.identifier, "fence") == 0 ||
-                 strcmp(expression->as.identifier, "car") == 0 ||
-                 strcmp(expression->as.identifier, "cdr") == 0 ||
-                 strcmp(expression->as.identifier, "typeof") == 0 ||
-                 strcmp(expression->as.identifier, "isint") == 0 ||
-                 strcmp(expression->as.identifier, "isfloat") == 0 ||
-                 strcmp(expression->as.identifier, "isbool") == 0 ||
-                 strcmp(expression->as.identifier, "isstring") == 0 ||
-                 strcmp(expression->as.identifier, "isarray") == 0 ||
-                 strcmp(expression->as.identifier, "issametype") == 0)) {
+            /* A name the language predeclares (see surface/builtins.def). */
+            if (calynda_builtin_function(expression->as.identifier) ||
+                calynda_builtin_is_type(expression->as.identifier)) {
                 return true;
             }
 
@@ -132,6 +119,20 @@ bool st_analyze_expression(SymbolTable *table, const AstExpression *expression,
         return st_analyze_expression(table, expression->as.post_decrement.operand, scope);
 
     case AST_EXPR_MEMORY_OP:
+        {
+            const char *op_name = ast_memory_op_name(expression->as.memory_op.kind);
+            const Symbol *declared = st_lookup_in_scopes(scope, op_name);
+
+            if (declared) {
+                st_set_error_at(table,
+                                expression->source_span,
+                                &declared->declaration_span,
+                                "'%s(...)' is the builtin memory operation, but '%s' is also declared in this program. Rename the declaration to call it.",
+                                op_name,
+                                op_name);
+                return false;
+            }
+        }
         for (i = 0; i < expression->as.memory_op.arguments.count; i++) {
             if (!st_analyze_expression(table,
                                        expression->as.memory_op.arguments.items[i],
@@ -185,6 +186,7 @@ bool st_add_parameter_symbols(SymbolTable *table,
         }
         symbol->is_untyped = parameter->is_untyped;
         symbol->is_block   = parameter->is_block;
+        symbol->is_varargs = parameter->is_varargs;
 
         if (!st_scope_append_symbol(table, scope, symbol)) {
             st_symbol_free(symbol);

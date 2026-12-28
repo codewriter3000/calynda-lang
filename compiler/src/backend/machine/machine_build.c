@@ -18,16 +18,7 @@ static const char *mc_named_symbol_global_name(const char *fallback_name,
 }
 
 static AstPrimitiveType mc_static_canonical_primitive(AstPrimitiveType primitive) {
-    switch (primitive) {
-    case AST_PRIMITIVE_BYTE:   return AST_PRIMITIVE_UINT8;
-    case AST_PRIMITIVE_SBYTE:  return AST_PRIMITIVE_INT8;
-    case AST_PRIMITIVE_SHORT:  return AST_PRIMITIVE_INT16;
-    case AST_PRIMITIVE_INT:    return AST_PRIMITIVE_INT32;
-    case AST_PRIMITIVE_UINT:   return AST_PRIMITIVE_UINT32;
-    case AST_PRIMITIVE_LONG:   return AST_PRIMITIVE_INT64;
-    case AST_PRIMITIVE_ULONG:  return AST_PRIMITIVE_UINT64;
-    default:                   return primitive;
-    }
+    return primitive;
 }
 
 static bool mc_static_primitive_is_integral(AstPrimitiveType primitive) {
@@ -211,7 +202,7 @@ static bool mc_append_static_array_object(MachineBuildContext *context,
         return false;
     }
 
-    if (!mc_reserve_items((void **)&context->program->static_array_objects,
+    if (!calynda_reserve_items((void **)&context->program->static_array_objects,
                           &context->program->static_array_object_capacity,
                           context->program->static_array_object_count + 1,
                           sizeof(*context->program->static_array_objects))) {
@@ -241,7 +232,7 @@ static bool mc_append_static_array_binding(MachineBuildContext *context,
         return false;
     }
 
-    if (!mc_reserve_items((void **)&context->program->static_array_bindings,
+    if (!calynda_reserve_items((void **)&context->program->static_array_bindings,
                           &context->program->static_array_binding_capacity,
                           context->program->static_array_binding_count + 1,
                           sizeof(*context->program->static_array_bindings))) {
@@ -281,6 +272,16 @@ static bool mc_collect_static_array_object(MachineBuildContext *context,
 
     memset(&object, 0, sizeof(object));
     object.element_count = expression->as.array_literal.element_count;
+    {
+        CheckedType element_type = expression->type;
+
+        if (element_type.kind == CHECKED_TYPE_VALUE && element_type.array_depth > 0) {
+            element_type.array_depth--;
+            object.element_type_name = runtime_abi_value_type_name(element_type);
+        } else {
+            object.element_type_name = "external";
+        }
+    }
     if (object.element_count > 0) {
         object.elements = calloc(object.element_count, sizeof(*object.elements));
         if (!object.elements) {
@@ -384,6 +385,32 @@ bool mc_build_unit(MachineBuildContext *context,
     machine_unit->is_exported = lir_unit->symbol && lir_unit->symbol->is_exported;
     machine_unit->is_static = lir_unit->symbol && lir_unit->symbol->is_static;
     machine_unit->parameter_count = lir_unit->parameter_count;
+    if (lir_unit->parameter_count > 0) {
+        size_t slot_index;
+        size_t parameter_index = 0;
+
+        machine_unit->parameter_types = calloc(lir_unit->parameter_count,
+                                               sizeof(*machine_unit->parameter_types));
+        if (!machine_unit->parameter_types) {
+            mc_set_error(context,
+                         (AstSourceSpan){0},
+                         NULL,
+                         "Out of memory while recording parameter types.");
+            return false;
+        }
+        for (slot_index = 0;
+             slot_index < lir_unit->slot_count && parameter_index < lir_unit->parameter_count;
+             slot_index++) {
+            if (lir_unit->slots[slot_index].kind == LIR_SLOT_PARAMETER) {
+                machine_unit->parameter_types[parameter_index++] =
+                    lir_unit->slots[slot_index].type;
+            }
+        }
+        /* A parameter with no slot is treated as untyped. */
+        for (; parameter_index < lir_unit->parameter_count; parameter_index++) {
+            machine_unit->parameter_types[parameter_index].kind = CHECKED_TYPE_EXTERNAL;
+        }
+    }
     machine_unit->frame_slot_count = codegen_unit->frame_slot_count;
     machine_unit->spill_slot_count = codegen_unit->spill_slot_count;
     machine_unit->is_boot = lir_unit->is_boot;
@@ -399,6 +426,28 @@ bool mc_build_unit(MachineBuildContext *context,
     }
 
     if (lir_unit->kind == LIR_UNIT_ASM) {
+        /* An assembly function has no slots to take parameter types from;
+         * its declaration has them. They form the signature a call through
+         * a function value converts its arguments against. */
+        size_t decl_index;
+
+        for (decl_index = 0;
+             context->hir_program && decl_index < context->hir_program->top_level_count;
+             decl_index++) {
+            const HirTopLevelDecl *decl = context->hir_program->top_level_decls[decl_index];
+            size_t p;
+
+            if (decl->kind != HIR_TOP_LEVEL_ASM ||
+                decl->as.asm_decl.symbol != lir_unit->symbol ||
+                !decl->as.asm_decl.parameter_types || !machine_unit->parameter_types) {
+                continue;
+            }
+            for (p = 0; p < machine_unit->parameter_count &&
+                        p < decl->as.asm_decl.parameter_count; p++) {
+                machine_unit->parameter_types[p] = decl->as.asm_decl.parameter_types[p];
+            }
+            break;
+        }
         machine_unit->asm_body = ast_copy_text_n(codegen_unit->asm_body,
                                                  codegen_unit->asm_body_length);
         machine_unit->asm_body_length = codegen_unit->asm_body_length;

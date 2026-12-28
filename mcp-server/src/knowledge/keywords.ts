@@ -1,91 +1,101 @@
-export const KEYWORDS = [
-  'package', 'import', 'public', 'private', 'final', 'var', 'start', 'boot',
-  'return', 'exit', 'throw', 'null', 'true', 'false', 'void',
-  'export', 'as', 'internal', 'static', 'thread_local', 'type', 'union', 'manual', 'arr', 'ptr', 'mmio', 'layout',
-  'spawn', 'checked', 'asm', 'malloc', 'calloc', 'realloc', 'free', 'deref', 'store',
-  'offset', 'addr', 'cleanup', 'stackalloc',
-] as const;
+import { SURFACE } from './generated/surface';
 
-export const PRIMITIVE_TYPES = [
-  'int8', 'int16', 'int32', 'int64',
-  'uint8', 'uint16', 'uint32', 'uint64',
-  'float32', 'float64',
-  'bool', 'char', 'string',
-  'byte', 'sbyte', 'short', 'int', 'long', 'ulong', 'uint', 'float', 'double',
-  'num',
-] as const;
+/*
+ * Every list here comes from the compiler (`calynda surface`, by way of
+ * generated/surface.ts). Only prose that the compiler has no reason to
+ * know, such as how parameter forms read, is written by hand below.
+ */
 
-export const BUILTIN_TYPES = ['Thread', 'Future<T>', 'Mutex', 'Atomic<T>'] as const;
+export const KEYWORDS: readonly string[] = SURFACE.keywords.map(k => k.name);
 
-export const ALL_RESERVED = [...KEYWORDS, ...PRIMITIVE_TYPES] as const;
+/** Reserved only where they are called: `malloc(16)`, but `x.store(1)` is a member. */
+export const MEMORY_OPERATIONS: readonly string[] = SURFACE.memoryOperations.map(o => o.name);
 
-export type Keyword = typeof KEYWORDS[number];
-export type PrimitiveType = typeof PRIMITIVE_TYPES[number];
+/** Canonical primitive type names. */
+export const CANONICAL_TYPES: readonly string[] = SURFACE.types.map(t => t.name);
 
-export const KEYWORD_DOCS = {
-  spawn: 'Spawns a zero-argument callable. Void callables return Thread; non-void callables return Future<T>.',
-  thread_local: 'Declares thread-local storage. In alpha.2 this is limited to storage with cross-thread identity, not ordinary stack locals.',
-  type: 'Declares a type alias. Syntax: `type Name = ExistingType;`',
-  var: 'Two roles: (1) inferred local binding `var x = expr;`; (2) **alpha.6** untyped parameter `(var name) -> ...` whose value is opaque at compile time and inspected at run time via `typeof`, `isint`, `isstring`, etc. Untyped parameters cannot be varargs and must follow any typed parameters.',
-  mmio: 'Typed memory-mapped I/O handle. `mmio<T>` behaves like a volatile device address: `.value` reads/writes as `T`, `offset` preserves typed strides, and cache/barrier helpers accept it where an address is required.',
-  num: 'Built-in generic numeric primitive (alpha.6). A binding written against `num` resolves to whichever numeric primitive (int8…int64, uint8…uint64, float32, float64) the call site requires. Participates in numeric widening.',
-} as const;
+/** Alias spellings, each the same type as a canonical name. */
+export const TYPE_ALIASES: Readonly<Record<string, string>> = Object.fromEntries(
+  SURFACE.typeAliases.map(a => [a.name, a.type])
+);
 
-// alpha.6 surface that does not introduce new keyword tokens but should be documented.
-export const ALPHA6_INTRINSICS = {
-  typeof: '`typeof(value)` returns a `string` naming the runtime type. Dispatched through the runtime, not constant-folded.',
-  isint: '`isint(value)` returns `bool`. Companion to `isfloat`, `isbool`, `isstring`, `isarray`.',
-  issametype: '`issametype(x, y)` returns `bool` — true iff x and y share a runtime type tag.',
-  car: '`car(arr)` returns the first element of a non-empty array. **alpha.6** also accepts `string`, returning the first byte as `char`. Aborts at runtime on empty input.',
-  cdr: '`cdr(arr)` returns a new array containing every element except the first. **alpha.6** also accepts `string`, returning a new `string` with the first byte removed. Aborts at runtime on empty input.',
-} as const;
+/** Every word that names a primitive type, canonical or alias. */
+export const PRIMITIVE_TYPES: readonly string[] = [
+  ...CANONICAL_TYPES,
+  ...SURFACE.typeAliases.map(a => a.name),
+];
 
-export const BUILTIN_CALL_DOCS = {
-  ...ALPHA6_INTRINSICS,
-  fence: '`fence()` returns `void` and emits the runtime/device barrier helper. It accepts no arguments.',
-  cacheclean: '`cacheclean(address)` returns `void` and accepts an integral address, `ptr<T>`, or `mmio<T>` handle.',
-  cachefinal: '`cachefinal()` returns `void`, accepts no arguments, and finalizes a cache-maintenance sequence.',
-} as const;
+/** Names the compiler predeclares as types. They are identifiers, not reserved words. */
+export const BUILTIN_TYPES: readonly string[] = [
+  ...SURFACE.builtinTypes.map(t => t.name),
+  ...SURFACE.constraintTypes.map(t => t.name),
+];
 
-// alpha.6 lambda parameter forms
-export const ALPHA6_PARAM_FORMS = [
+export const BUILTIN_FUNCTIONS: readonly string[] = SURFACE.builtinFunctions.map(f => f.name);
+
+export const ALL_RESERVED: readonly string[] = [...KEYWORDS, ...PRIMITIVE_TYPES];
+
+export const KEYWORD_DOCS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...SURFACE.keywords.map(k => [k.name, k.summary] as const),
+  ...SURFACE.memoryOperations.map(o => [o.name, `${o.summary} Allowed only inside a \`manual\` block.`] as const),
+  ...SURFACE.constraintTypes.map(t => [t.name, t.summary] as const),
+  ...SURFACE.builtinTypes.map(t => [t.name, t.summary] as const),
+]);
+
+export const BUILTIN_CALL_DOCS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...SURFACE.builtinFunctions.map(f => [
+    f.name,
+    `\`${f.name}(${Array.from({ length: f.arity }, (_, i) => 'abcd'[i]).join(', ')})\`: ${f.summary}`,
+  ] as const),
+  ...SURFACE.moduleMembers.map(m => [
+    `${m.module.split('.').pop()}.${m.name}`,
+    `From \`import ${m.module};\`. ${m.summary}`,
+  ] as const),
+]);
+
+export const PARAMETER_FORMS = [
   {
     syntax: '(Type name) -> ...',
-    description: 'Standard typed parameter.',
+    description: 'A typed parameter.',
   },
   {
     syntax: '(Type... name) -> ...',
-    description: 'Varargs typed parameter (must be last).',
+    description: 'A varargs parameter; it must be last.',
   },
   {
     syntax: '(Type name = expr) -> ...',
-    description: 'Default-valued parameter (alpha.5).',
+    description: 'A parameter with a default value.',
   },
   {
-    syntax: '(var name) -> ...',
-    description: 'Untyped parameter (alpha.6). Type is opaque; inspect at run time via `typeof`/`is*`.',
+    syntax: '(var name) -> ...  or  name -> ...',
+    description: 'An untyped parameter. It holds a value of any type; ask with `typeof` / `isint` / `isstring`, and cast before arithmetic: `int32(name) + 1`.',
   },
   {
     syntax: '(|var name) -> ...',
-    description: 'Early-return parameter (alpha.6). Writing through the parameter performs a non-local return out of the enclosing call.',
+    description: 'An early-return parameter. Calling `name(value)` returns `value` from the function that declared the parameter.',
   },
 ] as const;
 
-export const PARAMETER_FORMS = ALPHA6_PARAM_FORMS;
-
 export const DECLARATION_DOCS = [
+  {
+    name: 'Binding',
+    syntax: 'Type name = value;   var name = value;   Type name;',
+    description: 'A binding. With an explicit type and no `final`, the initial value may be omitted and is 0, false or null.',
+  },
   {
     name: 'Type alias',
     syntax: 'type Name = ExistingType;',
-    description: 'Creates a named alias for an existing type. Type aliases are top-level declarations and may carry normal declaration modifiers.',
+    description: 'A second name for an existing type. Top-level only.',
   },
   {
     name: 'Thread-local storage',
-    syntax: 'thread_local Type name = value;',
-    description: 'Declares thread-local storage. The alpha.2 contract is intentionally narrow and does not turn ordinary stack locals into thread-local variables.',
+    syntax: 'thread_local Type name = constant;',
+    description: 'A top-level binding with a separate copy in every thread. The type must be a number, bool or char, and the initial value a literal.',
   },
 ] as const;
 
 export const NUMERIC_LITERAL_NOTES = [
-  'Numeric literal separators (`_`) are stripped by the tokenizer before parsing, so integer and float grammar stay unchanged. Examples: `1_000`, `0xFF_FF`, `3.141_592`.',
+  'Underscores may separate digits: `1_000`, `0xFF_FF`, `3.141_592`.',
+  'An integer literal is `int32`, `int64` or `uint64` depending on its size, and is accepted wherever its value fits; `int8 x = 300;` is an error.',
+  'Integers keep their declared width: arithmetic and casts wrap, so `int8(300)` is 44.',
 ] as const;

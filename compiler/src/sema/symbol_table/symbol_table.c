@@ -62,6 +62,7 @@ bool symbol_table_build_with_archive_deps(SymbolTable *table,
         !st_symbol_table_load_archive_deps(table, program,
                                            archive_deps,
                                            archive_dep_count) ||
+        !st_validate_import_modules(table, program, archive_deps, archive_dep_count) ||
         !st_predeclare_top_level_bindings(table, program)) {
         return false;
     }

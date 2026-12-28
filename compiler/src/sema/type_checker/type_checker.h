@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "diagnostic.h"
 
 typedef enum {
     CHECKED_TYPE_INVALID = 0,
@@ -54,12 +55,7 @@ typedef struct {
     bool          is_resolving;
 } TypeCheckSymbolEntry;
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} TypeCheckError;
+typedef CalyndaDiagnostic TypeCheckError;
 
 typedef struct {
     TypeCheckError error;
@@ -87,6 +83,8 @@ typedef struct {
     size_t                      advisory_capacity;
     TypeCheckError              error;
     bool                        has_error;
+    /* Callee of the call being checked, when it names io.stdlib.print/input. */
+    const AstExpression *direct_stdlib_callee;
     /* Non-local return context: the expected return type of the innermost enclosing
        lambda/start whose return type is known; used to type-check |var arguments. */
     CheckedType                 outer_return_type;

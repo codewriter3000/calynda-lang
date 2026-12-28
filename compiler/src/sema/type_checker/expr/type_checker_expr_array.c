@@ -7,9 +7,13 @@ bool tc_check_array_literal(TypeChecker *checker,
     size_t i;
 
     if (expression->as.array_literal.elements.count == 0) {
-        tc_set_error_at(checker, expression->source_span, NULL,
-                        "Cannot infer the element type of an empty array literal.");
-        return false;
+        /* `[]` has no elements to take a type from: it is an array of
+         * unknown element type, which any array type accepts. */
+        CheckedType empty_type = tc_checked_type_external();
+
+        empty_type.array_depth = 1;
+        *info = tc_type_check_info_make(empty_type);
+        return true;
     }
     for (i = 0; i < expression->as.array_literal.elements.count; i++) {
         const TypeCheckInfo *element_info = tc_check_expression(checker,

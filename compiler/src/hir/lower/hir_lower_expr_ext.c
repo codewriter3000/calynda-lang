@@ -302,6 +302,88 @@ static HirExpression *hr_lower_optional_argument(HirBuildContext *context,
     return result;
 }
 
+/*
+ * A call to a function whose last parameter is `Type... name` passes every
+ * argument from that position on as one Type[] array, which is what the
+ * function body sees. Replaces arguments [fixed_count, argument_count) of
+ * `call_expression` with that array; with no such arguments it is empty.
+ */
+static bool hr_pack_variadic_arguments(HirBuildContext *context,
+                                       HirExpression *call_expression,
+                                       size_t fixed_count) {
+    HirCallExpression *call = &call_expression->as.call;
+    const HirCallableSignature *signature = &call->callee->callable_signature;
+    HirExpression *packed;
+    CheckedType array_type;
+    CheckedType element_type;
+    size_t i;
+
+    if (!call->callee->is_callable || !signature->has_parameter_types ||
+        signature->parameter_count != fixed_count + 1 ||
+        signature->parameter_types[fixed_count].array_depth == 0) {
+        hr_set_error(context, call_expression->source_span, NULL,
+                     "Internal error: variadic call without a variadic callee signature.");
+        return false;
+    }
+    array_type = signature->parameter_types[fixed_count];
+    element_type = array_type;
+    element_type.array_depth--;
+
+    packed = hr_expression_new(HIR_EXPR_ARRAY_LITERAL);
+    if (!packed) {
+        hr_set_error(context, call_expression->source_span, NULL,
+                     "Out of memory while lowering variadic arguments.");
+        return false;
+    }
+    packed->type = array_type;
+    packed->source_span = call_expression->source_span;
+
+    for (i = fixed_count; i < call->argument_count; i++) {
+        HirExpression *element = call->arguments[i];
+
+        call->arguments[i] = NULL;
+        /* An int passed where the parameter is float64... is converted, as
+         * it would be for an ordinary parameter. */
+        if (element_type.kind == CHECKED_TYPE_VALUE && element_type.array_depth == 0 &&
+            element->type.kind == CHECKED_TYPE_VALUE && element->type.array_depth == 0 &&
+            element->type.primitive != element_type.primitive) {
+            HirExpression *cast = hr_expression_new(HIR_EXPR_CAST);
+
+            if (!cast) {
+                hir_expression_free(element);
+                hir_expression_free(packed);
+                call->argument_count = i;
+                hr_set_error(context, call_expression->source_span, NULL,
+                             "Out of memory while lowering variadic arguments.");
+                return false;
+            }
+            cast->type = element_type;
+            cast->source_span = element->source_span;
+            cast->as.cast.target_type = element_type;
+            cast->as.cast.expression = element;
+            element = cast;
+        }
+        if (!hr_append_array_element(&packed->as.array_literal, element)) {
+            hir_expression_free(element);
+            hir_expression_free(packed);
+            call->argument_count = i;
+            hr_set_error(context, call_expression->source_span, NULL,
+                         "Out of memory while lowering variadic arguments.");
+            return false;
+        }
+    }
+    if (call->argument_count > fixed_count) {
+        call->argument_count = fixed_count;
+    }
+    if (!hr_append_argument(call, packed)) {
+        hir_expression_free(packed);
+        hr_set_error(context, call_expression->source_span, NULL,
+                     "Out of memory while lowering variadic arguments.");
+        return false;
+    }
+    return true;
+}
+
 HirExpression *hr_lower_expr_complex(HirBuildContext *context,
                                      const AstExpression *expression,
                                      HirExpression *hir_expression,
@@ -460,4 +542,198 @@ HirExpression *hr_lower_expr_complex(HirBuildContext *context,
         }
         return hir_expression;
 
-#include "hir_lower_expr_ext_p2.inc"
+    case AST_EXPR_LAMBDA:
+        {
+            const Scope *scope = symbol_table_find_scope(context->symbols,
+                                                         expression,
+                                                         SCOPE_KIND_LAMBDA);
+
+            if (!scope) {
+                hir_expression_free(hir_expression);
+                hr_set_error(context,
+                             expression->source_span,
+                             NULL,
+                             "Internal error: missing lambda scope during HIR lowering.");
+                return NULL;
+            }
+
+            if (!hr_lower_parameters(context,
+                                     &hir_expression->as.lambda.parameters,
+                                     &expression->as.lambda.parameters,
+                                     scope)) {
+                hir_expression_free(hir_expression);
+                return NULL;
+            }
+            hir_expression->as.lambda.body = hr_lower_body_to_block(context,
+                                                                    &expression->as.lambda.body);
+            if (!hir_expression->as.lambda.body) {
+                hir_expression_free(hir_expression);
+                return NULL;
+            }
+        }
+        return hir_expression;
+
+    case AST_EXPR_CALL:
+        {
+            const TypeCheckInfo *callee_info =
+                type_checker_get_expression_info(context->checker, expression->as.call.callee);
+            const AstParameterList *parameters =
+                callee_info ? callee_info->parameters : NULL;
+            const Symbol **parameter_symbols = NULL;
+            const AstExpression **argument_sources = NULL;
+            size_t supplied_count = expression->as.call.arguments.count;
+            size_t fixed_parameter_count = 0;
+            size_t total_argument_count = supplied_count;
+
+            hir_expression->as.call.callee = hr_lower_expression(context,
+                                                                 expression->as.call.callee);
+            if (!hir_expression->as.call.callee) {
+                hir_expression_free(hir_expression);
+                return NULL;
+            }
+
+            if (parameters) {
+                fixed_parameter_count = parameters->count;
+                if (fixed_parameter_count > 0 &&
+                    parameters->items[fixed_parameter_count - 1].is_varargs) {
+                    fixed_parameter_count--;
+                }
+                if (supplied_count < fixed_parameter_count) {
+                    total_argument_count = fixed_parameter_count;
+                    parameter_symbols = hr_build_inline_parameter_symbols(context,
+                                                                         expression->as.call.callee,
+                                                                         parameters);
+                    if (parameters->count > 0 && !parameter_symbols) {
+                        hir_expression_free(hir_expression);
+                        return NULL;
+                    }
+                    argument_sources = calloc(fixed_parameter_count,
+                                              sizeof(*argument_sources));
+                    if (!argument_sources) {
+                        free((void *)parameter_symbols);
+                        hir_expression_free(hir_expression);
+                        hr_set_error(context,
+                                     expression->source_span,
+                                     NULL,
+                                     "Out of memory while lowering optional call arguments.");
+                        return NULL;
+                    }
+                    for (i = 0; i < supplied_count; i++) {
+                        argument_sources[i] = expression->as.call.arguments.items[i];
+                    }
+                    for (i = supplied_count; i < fixed_parameter_count; i++) {
+                        argument_sources[i] = parameters->items[i].default_expr;
+                    }
+                }
+            }
+
+            for (i = 0; i < total_argument_count; i++) {
+                const AstExpression *argument_source =
+                    argument_sources ? argument_sources[i]
+                                     : expression->as.call.arguments.items[i];
+                HirExpression *argument = argument_sources
+                    ? hr_lower_optional_argument(context,
+                                                 argument_source,
+                                                 parameters,
+                                                 parameter_symbols,
+                                                 argument_sources,
+                                                 i)
+                    : hr_lower_expression(context, argument_source);
+
+                if (!argument) {
+                    free((void *)argument_sources);
+                    free((void *)parameter_symbols);
+                    hir_expression_free(hir_expression);
+                    return NULL;
+                }
+
+                /* Tag lambdas passed to |var block parameters as NLR blocks */
+                if (argument->kind == HIR_EXPR_LAMBDA && parameters) {
+                    size_t param_index = (i < parameters->count)
+                        ? i : parameters->count - 1;
+                    if (parameters->items[param_index].is_block) {
+                        argument->as.lambda.is_nlr_block = true;
+                    }
+                }
+
+                if (!hr_append_argument(&hir_expression->as.call, argument)) {
+                    free((void *)argument_sources);
+                    free((void *)parameter_symbols);
+                    hir_expression_free(argument);
+                    hir_expression_free(hir_expression);
+                    hr_set_error(context,
+                                 expression->source_span,
+                                 NULL,
+                                 "Out of memory while lowering HIR calls.");
+                    return NULL;
+                }
+            }
+
+            free((void *)argument_sources);
+            free((void *)parameter_symbols);
+
+            if (parameters && parameters->count > 0 &&
+                parameters->items[parameters->count - 1].is_varargs &&
+                !hr_pack_variadic_arguments(context, hir_expression, fixed_parameter_count)) {
+                hir_expression_free(hir_expression);
+                return NULL;
+            }
+        }
+        return hir_expression;
+
+    case AST_EXPR_MEMBER:
+        if (expression->as.member.member != NULL) {
+            const TypeCheckInfo *target_info = type_checker_get_expression_info(
+                context->checker,
+                expression->as.member.target);
+
+            if (target_info &&
+                target_info->type.kind == CHECKED_TYPE_NAMED &&
+                target_info->type.array_depth == 0 &&
+                target_info->type.name != NULL &&
+                strcmp(target_info->type.name, "mmio") == 0 &&
+                strcmp(expression->as.member.member, "value") == 0) {
+                hir_expression_free(hir_expression);
+                return hr_lower_mmio_value_expression(context, expression, info);
+            }
+        }
+
+        hir_expression->as.member.target = hr_lower_expression(context,
+                                                               expression->as.member.target);
+        hir_expression->as.member.member = ast_copy_text(expression->as.member.member);
+        if (!hir_expression->as.member.member) {
+            hir_expression_free(hir_expression);
+            hr_set_error(context,
+                         expression->source_span,
+                         NULL,
+                         "Out of memory while lowering HIR member access.");
+            return NULL;
+        }
+        return hir_expression;
+
+    case AST_EXPR_ARRAY_LITERAL:
+        for (i = 0; i < expression->as.array_literal.elements.count; i++) {
+            HirExpression *element = hr_lower_expression(context,
+                                                         expression->as.array_literal.elements.items[i]);
+
+            if (!element) {
+                hir_expression_free(hir_expression);
+                return NULL;
+            }
+            if (!hr_append_array_element(&hir_expression->as.array_literal, element)) {
+                hir_expression_free(element);
+                hir_expression_free(hir_expression);
+                hr_set_error(context,
+                             expression->source_span,
+                             NULL,
+                             "Out of memory while lowering HIR array literals.");
+                return NULL;
+            }
+        }
+        return hir_expression;
+
+    default:
+        hir_expression_free(hir_expression);
+        return NULL;
+    }
+}

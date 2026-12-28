@@ -1,0 +1,6 @@
+// expect-error: narrow
+start -> {
+    int64 l = 5;
+    int32 i = l;
+    return i;
+};

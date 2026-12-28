@@ -1,0 +1,23 @@
+// expect-stdout: 127 -128 255 18446744073709551615 7 -5 86400 16 65 1000000
+import io.stdlib;
+
+int64 widen = (int32 x) -> x;
+int8 tiny = (int8 x) -> x;
+
+start -> {
+    int8 a = 127;
+    int8 b = -128;
+    uint8 c = 255;
+    uint64 big = 18446744073709551615;
+    int64 l = 9223372036854775807;
+    int64 w = widen(7);
+    int8 e = tiny(-5);
+    int32 fromConst = 60 * 60 * 24;
+    uint8 mask = 1 << 4;
+    int32 narrowed = int32(l);
+    char ch = 65;
+    int32 code = ch;
+    int32 million = 1_000_000;
+    stdlib.print(`${a} ${b} ${c} ${big} ${w} ${e} ${fromConst} ${mask} ${code} ${million}`);
+    return 0;
+};

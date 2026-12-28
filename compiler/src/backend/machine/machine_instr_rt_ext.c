@@ -39,11 +39,20 @@ bool mc_emit_instruction_runtime_ext(MachineBuildContext *context,
                      mc_emit_move_to_destination(context, block, tag_slot, "tag(text)") &&
                      mc_emit_move_to_destination(context, block, payload_slot, payload);
             } else {
+                char value_tag[80];
+
+                /* Name the value's static type so the runtime formats it
+                 * from its type instead of guessing from its bits. */
+                snprintf(value_tag,
+                         sizeof(value_tag),
+                         "tag(value:%s)",
+                         runtime_abi_value_type_name(
+                             instruction->as.template_literal.parts[i].as.value.type));
                 ok = mc_format_operand(td, lir_unit,
                                        codegen_unit,
                                        instruction->as.template_literal.parts[i].as.value,
                                        &payload) &&
-                     mc_emit_move_to_destination(context, block, tag_slot, "tag(value)") &&
+                     mc_emit_move_to_destination(context, block, tag_slot, value_tag) &&
                      mc_emit_move_to_destination(context, block, payload_slot, payload);
             }
             free(tag_slot);
@@ -128,15 +137,20 @@ bool mc_emit_instruction_runtime_ext(MachineBuildContext *context,
                                              selected->selection.as.runtime_helper);
         char *value = NULL;
         char type_tag[64];
+        char source_tag[64];
         bool ok;
 
         if (!mc_format_operand(td, lir_unit, codegen_unit, instruction->as.cast.operand, &value) ||
-            !runtime_abi_format_type_tag(instruction->as.cast.target_type, type_tag, sizeof(type_tag))) {
+            !runtime_abi_format_type_tag(instruction->as.cast.target_type, type_tag, sizeof(type_tag)) ||
+            !runtime_abi_format_value_type_tag(instruction->as.cast.operand.type,
+                                               source_tag,
+                                               sizeof(source_tag))) {
             free(value);
             return false;
         }
         ok = mc_append_line(context, block, "mov %s, %s", arg0, value) &&
              mc_append_line(context, block, "mov %s, %s", arg1, type_tag) &&
+             mc_append_line(context, block, "mov %s, %s", arg2, source_tag) &&
              mc_emit_runtime_helper_call(context, codegen_unit, signature, block, false) &&
              mc_emit_store_vreg(context,
                                 codegen_unit,

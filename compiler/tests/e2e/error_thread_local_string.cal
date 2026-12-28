@@ -1,0 +1,3 @@
+// expect-error: must have a number, bool or char type
+thread_local string name = "x";
+start -> 0;

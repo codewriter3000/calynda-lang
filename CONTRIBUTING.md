@@ -16,8 +16,7 @@ Before contributing, make sure you have the following tools installed:
 
 - **gcc** 12.2 or later
 - **make**
-- **Node.js** 25.6.1 or later (only needed for MCP server work)
-- **npm** 11.10.0 or later (only needed for MCP server work)
+- **Node.js** 18 or later and **npm** 9 or later (only needed for MCP server and VS Code grammar work; CI uses Node.js 20)
 
 For installation and initial setup instructions, see the [README.md](README.md).
 
@@ -49,14 +48,18 @@ Here's the basic workflow for contributing:
 To run the full compiler test suite:
 
 ```sh
-./compiler/run_tests.sh
-```
-
-Or using make:
-
-```sh
 make -C compiler test
 ```
+
+`make -C compiler test` runs, in order:
+
+- the 21 unit-test binaries (tokenizer, AST, parser, semantic analysis, each IR dump, runtime, assembly emission, native build, CLI, CAR)
+- the end-to-end suite in [`compiler/tests/e2e`](compiler/tests/e2e), which compiles and runs real programs
+- the tool checks in `compiler/tests/tools/check_surface.sh`, which test `calynda check` and `calynda surface` and compare the reserved words in `compiler/calynda.ebnf` with the compiler's
+- a size budget for the `calynda` binary
+- a check that the boot runtime's exported helpers match the list the compiler keeps
+
+`./compiler/run_tests.sh` does a clean build first, builds the AArch64 and RISC-V 64 runtimes when the cross compilers are installed, and then runs `make test`.
 
 Individual test binaries are available in `compiler/build/` and can be run directly:
 
@@ -64,8 +67,9 @@ Individual test binaries are available in `compiler/build/` and can be run direc
 ./compiler/build/test_parser
 ./compiler/build/test_type_checker
 ./compiler/build/test_mir_dump
-# ... and many more
 ```
+
+The end-to-end suite and the tool checks can be run on their own with `make -C compiler e2e` and `make -C compiler tools-test`.
 
 ## Testing Requirements
 
@@ -76,11 +80,40 @@ Individual test binaries are available in `compiler/build/` and can be run direc
 - Tests must cover both **success cases** and **error/diagnostic cases**
 - All existing tests must continue to pass
 
-Each compiler module has a corresponding test file. For example:
-- `src/parser.c` has tests in `tests/test_parser.c`
-- `src/type_checker.c` has tests in `tests/test_type_checker.c`
+The unit tests live under `compiler/tests/`, grouped by stage. For example:
+- the parser (`src/parser/`) has tests in `tests/frontend/parser/`
+- the type checker (`src/sema/type_checker/`) has tests in `tests/sema/checker/`
 
 Follow the existing test patterns when adding new test cases.
+
+### End-to-End Tests
+
+**New language behaviour should get an end-to-end test.** Each `.cal` file in `compiler/tests/e2e` is a complete program that declares what it expects in comments at the top of the file:
+
+```cal
+// expect-stdout: 5
+// expect-exit: 0
+import io.stdlib;
+
+start(string[] args) -> {
+    stdlib.print(2 + 3);
+    return 0;
+};
+```
+
+The directives are:
+
+| Directive | Meaning |
+|-----------|---------|
+| `// expect-stdout: <line>` | An expected line of standard output. Repeat it for more lines. |
+| `// expect-exit: <n>` | The expected exit status (default 0). |
+| `// expect-error: <text>` | Compilation must fail and print `<text>`. |
+| `// expect-runtime-error: <text>` | The program must print `<text>` on standard error. |
+| `// max-size: <bytes>` | The executable must not be larger than this. |
+| `// targets: <t> [<t>...]` | Only run on these targets (default: all). |
+| `// xfail: <reason>` | A known failure. A pass is reported as an error. |
+
+The header of [`compiler/tests/e2e/run.sh`](compiler/tests/e2e/run.sh) is the reference. Programs that are run are built once per GC backend. AArch64 and RISC-V 64 programs run under `qemu-user` when the cross compiler and runtime archive are present; otherwise their assembly is assembled with `clang` when it can target them.
 
 ## Coding Standards
 
@@ -105,30 +138,49 @@ Follow the existing test patterns when adding new test cases.
 
 Write clear, descriptive commit messages that explain what changed and why. There's no strict format requirement—just make sure your messages are helpful to reviewers and future maintainers.
 
-## ⚠️ Grammar Stability Policy
+## Grammar Policy
 
-**This is critical for contributors working on language features:**
+The file [`compiler/calynda.ebnf`](compiler/calynda.ebnf) is the only grammar and describes the language the compiler accepts. Change it only together with the compiler change it describes.
 
-### V1 Grammar is Canonical and Stable
+A grammar change is complete when it meets all of these criteria:
 
-The file [`compiler/calynda.ebnf`](compiler/calynda.ebnf) defines the **V1 grammar** and is the canonical, shipped language specification. **DO NOT MODIFY THIS FILE** unless you are implementing a fully validated V2 feature.
+1. **Parser-complete**: The parser fully supports the feature
+2. **Semantically specified**: Type checking and semantic analysis are complete
+3. **Tested**: Unit tests and an end-to-end test exist
+4. **Mirrored**: Changes are reflected across the compiler pipeline, tooling, and documentation
 
-### V2 Experimental Grammar
-
-All V2 language experiments must go in [`compiler/calynda_v2.ebnf`](compiler/calynda_v2.ebnf). This is the sandbox for proposed language changes.
-
-### When V2 Changes Can Be Promoted to V1
-
-A V2 feature can only be promoted to V1 when it meets ALL of these criteria:
-
-1. ✅ **Parser-complete**: The parser fully supports the feature
-2. ✅ **Semantically specified**: Type checking and semantic analysis are complete
-3. ✅ **Tested**: Comprehensive test coverage exists
-4. ✅ **Mirrored**: Changes are reflected across compiler pipeline, tooling, and documentation
+`make -C compiler test` compares the reserved-word lists in section 10 of the grammar with the compiler's, so a keyword added in one place and not the other fails the build.
 
 **If in doubt, ask first.** Open an issue to discuss grammar changes before implementing them.
 
-For more context, see [version_wishlist.md](version_wishlist.md).
+## Where the Language Surface Is Defined
+
+Keywords, value types, and builtins are each defined once, in `compiler/src/surface/`:
+
+| File | Defines |
+|------|---------|
+| `keywords.def` | Every reserved word that is not a type name |
+| `types.def` | The value types: runtime type tags, primitive names, widths, signedness, and alias spellings |
+| `builtins.def` | Builtin functions, builtin types, the memory operations, the members of `io.stdlib`, and `num` |
+
+The tokenizer, parser, symbol table, type checker, lowering, runtime, and `calynda surface` all read these files. To add a keyword, type, or builtin, edit the `.def` file rather than adding a list elsewhere. The MCP server's knowledge lists and the VS Code grammar's word lists are generated from `calynda surface` (`npm run sync` in `mcp-server/`, `node scripts/sync-grammar.mjs` in `vscode-calynda/`), so regenerate them after changing the surface.
+
+The version number is defined once, in the top-level [`VERSION`](VERSION) file. The compiler, both `package.json` files, and the release workflow read it.
+
+
+## How the Compiler Is Built
+
+`compiler/Makefile` discovers sources; nothing is listed by hand.
+
+- A `.c` file anywhere under `compiler/src/` is compiled into `build/libcalynda.a`, which the compiler, the developer tools, and every test binary link against. Files under `src/runtime/` go into the runtime archives instead, and files with a `main` (`src/cli/calynda.c`, `src/cli/tools/`) become programs.
+- A test file named `test_<suite>_<n>.c` joins the binary `build/test_<suite>`. The build stops if a file under `tests/` belongs to no suite.
+- Objects all go in `build/`, so file names must be unique across `src/` and `tests/`.
+- `compiler/src/support/` holds the utilities every stage shares: the growable array (`calynda_reserve_items`), growable text (`CalyndaText`), the file reader, and `CalyndaDiagnostic`, the one error type the stages after the parser report with. Use these rather than adding a stage-local copy.
+- `compiler/src/backend/machine/machine_opcodes.def` lists every instruction the machine layer may produce, and `MachineOperandKind` in `machine.h` lists every kind of operand. The back ends switch over both with no default (`asm_emit_opcodes.c`, `asm_emit_machine_operand.c`), so a new opcode or operand kind does not compile until every back end says what to do with it.
+
+## Source Layout
+
+Compiler sources are grouped by pipeline stage under `compiler/src/`, and each stage directory has a README describing its modules. Split a file where a module boundary exists, at function boundaries, into real `.c` files with a shared internal header. There is no line limit on files.
 
 ## Language Feature Contributions
 
@@ -148,8 +200,6 @@ When proposing features, keep Calynda's philosophy in mind:
 2. **Simplicity**: Keep the language approachable for developers coming from Java 8 or C
 3. **External adapter principle**: Features that can live in external C or assembly adapters may be unnecessary in the core language
 
-See [version_wishlist.md](version_wishlist.md) and [backend_strategy.md](backend_strategy.md) for more details on language design decisions.
-
 ### Breaking Changes
 
 Breaking changes to the language or CLI require **explicit discussion and approval**. Open an issue to discuss the change, its impact, and migration strategy before implementing it.
@@ -165,7 +215,7 @@ Breaking changes to the language or CLI require **explicit discussion and approv
 
 ### Where to Document
 
-1. **[RELEASE_NOTES.md](RELEASE_NOTES.md)**: Add entries for all user-visible changes
+1. **[CHANGELOG.md](CHANGELOG.md)**: Add entries for all user-visible changes to the `Unreleased` section at the top
 2. **Relevant .md files**: Update architecture docs if you change compiler pipeline stages
 3. **README files**: Update CLI usage documentation if you change tool behavior
 4. **Code comments**: Document complex logic and design decisions in the code itself
@@ -174,10 +224,10 @@ Breaking changes to the language or CLI require **explicit discussion and approv
 
 1. **Check existing issues**: See if there's already discussion on your topic
 2. **Open an issue**: For features or significant changes, discuss the approach first
-3. **Create a feature branch**: Work in a branch off `main`
+3. **Create a feature branch**: Work in a branch off `master`
 4. **Implement changes with tests**: Write code and tests together
 5. **Run the test suite**: Ensure all tests pass with `./compiler/run_tests.sh`
-6. **Update RELEASE_NOTES.md**: Document user-visible changes
+6. **Update CHANGELOG.md**: Document user-visible changes in the `Unreleased` section
 7. **Submit pull request**: Write a clear description of what changed and why
 8. **Code review**: Maintainers will review on a best-effort basis (no strict timeline)
 9. **Address feedback**: Make requested changes if needed
@@ -193,14 +243,14 @@ Breaking changes to the language or CLI require **explicit discussion and approv
 
 ## Debugging and Inspection Tools
 
-The compiler includes several tools for inspecting compiler internals. These are built automatically when you run `make -C compiler test`:
+The compiler includes several tools for inspecting compiler internals. Each one has its own make target:
 
 | Tool | Description |
 |------|-------------|
 | `dump_ast` | Display the parsed Abstract Syntax Tree |
 | `dump_semantics` | Show semantic analysis results (scopes, types, symbol resolution) |
-| `emit_asm` | Generate x86_64 assembly code |
-| `emit_bytecode` | Generate portable bytecode |
+| `emit_asm` | Generate assembly code |
+| `emit_bytecode` | Print a text dump of portable bytecode |
 | `build_native` | Build a native executable |
 
 Build a specific tool:
@@ -209,7 +259,7 @@ Build a specific tool:
 make -C compiler dump_ast
 ```
 
-These tools are useful when debugging compiler changes or understanding how the pipeline transforms code.
+These tools are useful when debugging compiler changes or understanding how the pipeline transforms code. For everyday checks, `calynda check <file>` reports a program's errors and warnings without building it, and `calynda asm` and `calynda bytecode` print the generated assembly and the bytecode dump.
 
 ## Questions and Support
 

@@ -119,6 +119,7 @@ bool lr_lower_mir_instr_ext(LirBuildContext *context,
             }
         }
         lowered.as.array_literal.element_count = instruction->as.array_literal.element_count;
+        lowered.as.array_literal.element_type = instruction->as.array_literal.element_type;
         for (i = 0; i < instruction->as.array_literal.element_count; i++) {
             if (!lr_operand_from_mir_value(context, unit,
                                            instruction->as.array_literal.elements[i],

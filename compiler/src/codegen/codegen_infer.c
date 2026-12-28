@@ -200,6 +200,17 @@ void cg_infer_vreg_types(const LirUnit *lir_unit,
                                                 instruction->as.union_new.payload);
                 }
                 break;
+            case LIR_INSTR_UNION_GET_TAG:
+                propagate_operand_vreg_type(types,
+                                            type_count,
+                                            instruction->as.union_get_tag.target);
+                break;
+
+            case LIR_INSTR_UNION_GET_PAYLOAD:
+                propagate_operand_vreg_type(types,
+                                            type_count,
+                                            instruction->as.union_get_payload.target);
+                break;
             }
         }
 

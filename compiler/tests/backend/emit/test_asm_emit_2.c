@@ -40,14 +40,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -101,6 +102,7 @@ void test_asm_emit_compiles_runtime_backed_program(void) {
         "    int32 chosen = flag ? values[1] : values[0];\n"
         "    var render = (int32 x) -> `value ${chosen + ((int32 y) -> y + x)(1)}`;\n"
         "    values[0] += chosen;\n"
+        "    var count = values.length;\n"
         "    stdlib.print(render(2));\n"
         "    return values[0];\n"
         "};\n";
@@ -113,7 +115,8 @@ void test_asm_emit_compiles_runtime_backed_program(void) {
     ASSERT_CONTAINS("call __calynda_rt_call_callable", assembly, "callable dispatch lowers to runtime helper calls in real assembly");
     ASSERT_CONTAINS("call calynda_rt_start_process", assembly, "assembly writer emits the runtime startup bridge");
     ASSERT_CONTAINS("calynda_closure_start_lambda", assembly, "lambda closures lower through callable wrapper symbols");
-    ASSERT_CONTAINS("calynda_global_stdlib:", assembly, "imported package aliases get concrete data symbols");
+    ASSERT_CONTAINS("call __calynda_rt_stdlib_print1", assembly, "print lowers to a direct runtime call");
+    ASSERT_TRUE(strstr(assembly, "calynda_global_stdlib") == NULL, "direct print calls do not need a package object");
     ASSERT_CONTAINS(".Ltxt_", assembly, "template text lowers into concrete rodata byte labels");
     ASSERT_TRUE(compile_assembly_text(assembly), "emitted runtime-backed assembly assembles with gcc -c");
     free(assembly);
@@ -280,6 +283,7 @@ void test_asm_emit_aarch64_runtime_backed_program(void) {
         "    int32 chosen = flag ? values[1] : values[0];\n"
         "    var render = (int32 x) -> `value ${chosen + ((int32 y) -> y + x)(1)}`;\n"
         "    values[0] += chosen;\n"
+        "    var count = values.length;\n"
         "    stdlib.print(render(2));\n"
         "    return values[0];\n"
         "};\n";

@@ -1,0 +1,11 @@
+// expect-stdout: 0 [] [] 0 [4] int32[]
+import io.stdlib;
+int32 count = (int32[] values) -> int32(values.length);
+start -> {
+    int32[] none = [];
+    string[] names = [];
+    arr<?> mixed = [];
+    arr<?> grown = mixed + 4;
+    stdlib.print(`${none.length} ${none} ${names} ${count([])} ${grown} ${typeof(none)}`);
+    return 0;
+};

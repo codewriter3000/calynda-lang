@@ -5,7 +5,7 @@
 #include <string.h>
 
 /* Parse: layout Name { type field; ... };
-   Fields use primitive type keywords only for 0.4.0. */
+   Fields use primitive type keywords only. */
 AstTopLevelDecl *parse_layout_decl(Parser *parser) {
     AstTopLevelDecl *decl;
     const Token *name_token;
@@ -61,7 +61,7 @@ AstTopLevelDecl *parse_layout_decl(Parser *parser) {
             return NULL;
         }
 
-        if (!ast_reserve_items((void **)&decl->as.layout_decl.fields,
+        if (!calynda_reserve_items((void **)&decl->as.layout_decl.fields,
                                &decl->as.layout_decl.field_capacity,
                                decl->as.layout_decl.field_count + 1,
                                sizeof(*decl->as.layout_decl.fields))) {

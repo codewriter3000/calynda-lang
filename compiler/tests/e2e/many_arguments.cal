@@ -1,0 +1,11 @@
+// More than six arguments: the ones passed on the stack must not disturb the rest.
+// expect-stdout: 45 120000000021 50000000395
+import io.stdlib;
+int64 sum9 = (int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 g, int64 h, int64 i) -> a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8 + i * 9;
+start -> {
+    int64 one = 1;
+    int64 big = 5000000000;
+    int64 r = sum9(one, one, one, one, one, one, one, one, one);
+    stdlib.print(`${r} ${sum9(1, 1, 1, 1, 1, 1, big, big, big)} ${sum9(big, 0, 0, 7, 0, 0, one, r, big)}`);
+    return 0;
+};

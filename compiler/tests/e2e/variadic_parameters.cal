@@ -1,0 +1,23 @@
+// A variadic parameter receives its arguments as one array.
+// expect-stdout: 24
+// expect-stdout: 0
+// expect-stdout: 2.0
+// expect-stdout: a-3
+// expect-stdout: 900 100 102
+// expect-stdout: function
+import io.stdlib;
+int32 sum = (int32... nums) -> nums.length == 0 ? 0 : car(nums) + sumAll(cdr(nums));
+int32 sumAll = (int32[] nums) -> nums.length == 0 ? 0 : car(nums) + sumAll(cdr(nums));
+float64 scale = (float64 factor, float64... values) -> values.length == 0 ? 0.0 : factor * values[0] + scale(factor);
+string join = (string sep, string... parts) -> parts.length == 0 ? "" : parts[0] + sep + `${parts.length}`;
+int64 count = (int32 first = 9, int32... rest) -> first * 100 + rest.length;
+start -> {
+    stdlib.print(sum(7, 8, 9));
+    stdlib.print(sum());
+    stdlib.print(scale(2.0, 1, 2.5));
+    stdlib.print(join("-", "a", "b", "c"));
+    stdlib.print(`${count()} ${count(1)} ${count(1, 2, 3)}`);
+    var f = sum;
+    stdlib.print(typeof(f));
+    return 0;
+};

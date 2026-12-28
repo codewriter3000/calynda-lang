@@ -1,0 +1,19 @@
+// A function may have the name of a machine register, a condition code or a
+// block label on any target: what an operand is comes from the instruction it
+// is in, not from how it is spelled. Text inside a string literal that looks
+// like an operand is only text.
+// expect-stdout: 27
+// expect-stdout: code(rax) global(x9) call t0
+import io.stdlib;
+int32 rax = (int32 n) -> n + 1;
+int32 x9 = (int32 n) -> n + 2;
+int32 t0 = (int32 n) -> n + 3;
+int32 eq = (int32 n) -> n + 4;
+int32 bbq = (int32 n) -> n + 5;
+int32 sp = (int32 n) -> n + 6;
+start -> {
+    string s = "code(rax) global(x9) call t0";
+    stdlib.print(rax(1) + x9(1) + t0(1) + eq(1) + bbq(1) + sp(1));
+    stdlib.print(s);
+    return 0;
+};

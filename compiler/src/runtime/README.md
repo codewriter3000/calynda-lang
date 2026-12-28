@@ -2,7 +2,7 @@
 
 ## Overview
 
-The runtime module defines the interface between compiled Calynda code and the runtime library. It specifies data layouts, ABI conventions, and helper function signatures.
+The runtime module is the library that compiled Calynda programs link against, and the interface between that library and the compiler. It defines data layouts, ABI conventions and helper function signatures, and implements the helpers.
 
 ## Purpose
 
@@ -16,13 +16,28 @@ The runtime module defines the interface between compiled Calynda code and the r
 
 ### Files
 
-- **runtime.h**: Public runtime API and data structures
-- **runtime.c**: Runtime utility implementations
-- **runtime_internal.h**: Internal runtime details
-- **runtime_ops.c**: Runtime operation helpers
-- **runtime_format.c**: Value formatting and display
-- **runtime_union.c**: Union type support
-- **runtime_names.c**: Type and operation names
+- **runtime.h**: Runtime API and data structures
+- **runtime_internal.h**: Internal declarations shared by the runtime modules
+- **runtime_gc.h**: The five-function interface every GC backend implements
+- **runtime.c**: Object checks, string creation, static-object registration, fatal-error handling, and the type queries (`typeof`, `isint`, and the others)
+- **runtime_manual.c**: Manual-memory helpers (`deref`, `store`, `offset`, `addr`, `stackalloc`, and the `mmio<T>` loads and stores)
+- **runtime_boot.c**: The freestanding runtime for `boot` programs
+- **alloc/**: The GC backends: `runtime_alloc_ms.c` (mark-and-sweep, the default) and `runtime_alloc_legacy.c` (append-only registry)
+- **ops/**: `runtime_ops.c` holds closures, calls, `print` and `input`, arrays, casts, `throw` and process start; `runtime_nlr.c` holds the non-local-return slots used by `|var` parameters
+- **format/**: `runtime_format.c` (value formatting and template building), `runtime_names.c` (object-kind and type-tag names, layout dump), `runtime_bounds.c` (bounds-checked memory helpers for `manual checked`)
+- **objects/**: `runtime_threads.c` (threads, mutexes, futures, atomics) and `runtime_union.c` (unions and `arr<?>`)
+
+### Archives
+
+The build produces three static archives per target:
+
+- `calynda_runtime_ms.a`: the hosted runtime with the mark-and-sweep GC. This is the default.
+- `calynda_runtime.a`: the hosted runtime with the legacy append-only registry, selected with `--gc legacy`.
+- `calynda_runtime_boot.a`: the freestanding runtime, linked into `boot` programs.
+
+The AArch64 and RISC-V 64 archives carry a `_aarch64` or `_riscv64` suffix (for example `calynda_runtime_ms_aarch64.a`) and are built with `make runtime-aarch64` and `make runtime-riscv64`. `--gc-plugin path.a` links a custom archive in place of the hosted one.
+
+The runtime is compiled with `-Os`, one function per section, and programs are linked with `--gc-sections`, so an executable contains only the helpers it reaches. The boot runtime is additionally compiled with `-ffreestanding -fno-builtin -fno-stack-protector` and does not depend on libc or pthreads.
 
 ## Runtime Data Types
 
@@ -32,16 +47,19 @@ Calynda uses a 64-bit word for all values:
 typedef uint64_t CalyndaRtWord;
 ```
 
-- **Primitives**: Encoded directly (int32, bool, float64)
-- **Pointers**: Object references
-- **Tagged Values**: Union variants
+- A word whose static type is a scalar (an integer, a float, `bool` or `char`) holds that value directly.
+- A word whose static type is an object type (`string`, an array, a closure, a union) holds a pointer to the object.
+- A word whose static type is `external` (a `var` parameter, an element read from `arr<?>`, the result of a call through an untyped value) is null, a pointer to an object, or a pointer to a `CalyndaRtBox` that records the scalar's type tag and payload. An untyped value therefore always carries its run-time type.
+
+The type tags (`CalyndaRtTypeTag`) and their names are generated from `../surface/types.def`, so the compiler and the runtime share one definition. When the compiler passes a value to a helper that formats, casts or prints it, it also passes the value's static type tag.
 
 ### Object Layout
 All heap objects start with a header:
 ```c
 typedef struct {
-    uint32_t magic;  // 0x434C5944 ("CLYD")
-    uint32_t kind;   // Object type discriminator
+    uint32_t  magic;    // 0x434C5944 ("CLYD")
+    uint32_t  kind;     // Object type discriminator
+    uintptr_t gc_word;  // Reserved for the GC backend (for example a mark bit)
 } CalyndaRtObjectHeader;
 ```
 
@@ -50,7 +68,7 @@ typedef struct {
 typedef struct {
     CalyndaRtObjectHeader header;
     size_t                length;
-    char                 *bytes;  // UTF-8
+    char                 *bytes;
 } CalyndaRtString;
 ```
 
@@ -60,14 +78,17 @@ typedef struct {
     CalyndaRtObjectHeader header;
     size_t                count;
     CalyndaRtWord        *elements;
+    uint64_t              element_tag;  // CalyndaRtTypeTag of every element
 } CalyndaRtArray;
 ```
+
+The element tag lets an array format its own contents (`[1, 2, 3]`) and report its type.
 
 ### Closure Objects
 ```c
 typedef struct {
     CalyndaRtObjectHeader header;
-    CalyndaRtClosureEntry entry;          // Function pointer
+    CalyndaRtClosureEntry entry;          // Function pointer (see Calling Convention)
     size_t                capture_count;
     CalyndaRtWord        *captures;
 } CalyndaRtClosure;
@@ -83,26 +104,32 @@ typedef struct {
 } CalyndaRtUnion;
 ```
 
-### Heterogeneous Arrays
+### Heterogeneous Arrays (`arr<?>`)
 ```c
 typedef struct {
-    CalyndaRtObjectHeader  header;
-    size_t                 count;
-    CalyndaRtWord         *elements;
-    CalyndaRtTypeTag      *element_tags;  // Type for each element
+    CalyndaRtObjectHeader          header;
+    const CalyndaRtTypeDescriptor *type_desc;
+    size_t                         count;
+    CalyndaRtWord                 *elements;
 } CalyndaRtHeteroArray;
 ```
+
+`runtime.h` also defines the thread, mutex, future, atomic and box objects.
 
 ## Runtime Functions
 
 ### Memory Management
-```c
-// Allocate object (GC-managed in future)
-void* __calynda_rt_alloc(size_t size);
 
-// Free object (explicit for now, GC in future)
-void __calynda_rt_free(void* ptr);
+Managed objects are allocated through the GC backend interface in `runtime_gc.h`:
+```c
+void  rt_gc_init(void);                        // Once, before any managed allocation
+void *rt_alloc_managed(size_t size);           // Zeroed, GC-tracked; never returns NULL
+void  rt_register_static_managed(void *ptr);   // Register a static object as a root
+void  rt_gc_hint(void);                        // After each allocation; may collect
+void  rt_gc_shutdown(void);                    // At process exit
 ```
+
+A custom archive passed with `--gc-plugin` must export these five symbols.
 
 ### String Operations
 ```c
@@ -132,10 +159,11 @@ CalyndaRtWord __calynda_rt_call_callable(
 
 ### Array Operations
 ```c
-// Create array from elements
+// Create array from elements; the third argument is the element type tag
 CalyndaRtWord __calynda_rt_array_literal(
     size_t element_count,
-    const CalyndaRtWord *elements
+    const CalyndaRtWord *elements,
+    CalyndaRtWord element_type_tag
 );
 
 // Get array length
@@ -164,10 +192,11 @@ CalyndaRtWord __calynda_rt_union_get_payload(CalyndaRtWord value);
 
 ### Type Conversions
 ```c
-// Cast between types (runtime checking)
+// Cast between types at run time
 CalyndaRtWord __calynda_rt_cast_value(
     CalyndaRtWord source,
-    CalyndaRtTypeTag target_type_tag
+    CalyndaRtTypeTag target_type_tag,
+    CalyndaRtTypeTag source_type_tag
 );
 ```
 
@@ -180,11 +209,33 @@ CalyndaRtWord __calynda_rt_template_build(
 );
 ```
 
-### Exception Handling
+### Errors
 ```c
-// Throw exception (unwind stack)
+// Print "Unhandled throw: <value>" to stderr and stop the program
 void __calynda_rt_throw(CalyndaRtWord value) __attribute__((noreturn));
+
+// Called by generated code when an integer divisor is zero
+void __calynda_rt_division_by_zero(void) __attribute__((noreturn));
 ```
+
+A `throw`, an integer division or modulo by zero (`runtime: division by zero`), and the other runtime errors stop the program with exit status 70 (`CALYNDA_RT_EXIT_RUNTIME_ERROR`). Running out of memory exits with 71 (`CALYNDA_RT_EXIT_RUNTIME_OOM`).
+
+### Strings and `io.stdlib`
+```c
+// 1 when both strings have the same contents (or both are null), else 0
+CalyndaRtWord __calynda_rt_string_equals(CalyndaRtWord left, CalyndaRtWord right);
+
+// io.stdlib.print(value) and io.stdlib.input() / io.stdlib.input(prompt)
+CalyndaRtWord __calynda_rt_stdlib_print1(CalyndaRtWord value);
+CalyndaRtWord __calynda_rt_stdlib_input0(void);
+CalyndaRtWord __calynda_rt_stdlib_input1(CalyndaRtWord prompt);
+```
+
+`io.stdlib` is built into the compiler and has exactly two members, `print` and `input`. The compiler lowers calls to them to the helpers above. There is no library of `.cal` modules.
+
+### Other Helper Families
+
+`runtime.h` also declares the helpers for threads, mutexes, futures and atomics, the type queries, `car` / `cdr`, the manual-memory operations and their bounds-checked versions, the `mmio<T>` loads and stores, `fence` / `cacheclean` / `cachefinal`, and the non-local-return slots (`__calynda_rt_nlr_push`, `_invoke`, `_check_pop`, `_get_value`) that implement `|var` parameters. The slot stack is per thread.
 
 ## Program Entry
 
@@ -199,41 +250,33 @@ int calynda_rt_start_process(
 );
 ```
 
-The runtime initializes and invokes the program's start function.
+The generated `main` calls `calynda_rt_start_process` with the program's entry. The runtime initializes the GC, builds the `string[]` of arguments from `argv[1..]`, invokes the entry, and returns the process exit status.
 
 ## Calling Convention
 
-### Arguments
-- Passed as array of `CalyndaRtWord`
-- No distinction between primitives and objects at ABI level
+### Direct Calls
+- A call to a known function passes each argument as one `CalyndaRtWord` in the target's argument registers and returns one `CalyndaRtWord`.
 
-### Return Values
-- Returned as `CalyndaRtWord`
-- Void functions return 0
-
-### Captures (Closures)
-- Passed separately from arguments
-- Closure entry receives captures first, then arguments
+### Calls Through a Value
+- The runtime calls a closure through its entry point:
+  ```c
+  typedef CalyndaRtWord (*CalyndaRtClosureEntry)(const CalyndaRtWord *captures,
+                                                 size_t capture_count,
+                                                 const CalyndaRtWord *arguments,
+                                                 size_t argument_count);
+  ```
+- The compiler emits a wrapper (`calynda_closure_<unit>`) for each function that is used as a value. The wrapper loads the captures pointer into the target's closure-environment register, unpacks the argument array into argument registers, and calls the unit.
+- Each closure entry is preceded in the code section by its signature (parameter count, parameter type tags, return type tag). `__calynda_rt_call_dynamic`, which handles calls through an untyped value, reads it to convert arguments and the result, and reports a call with the wrong number of arguments as a runtime error.
 
 ## Memory Model
 
-### Current: Hosted GC Backends Plus Manual Memory Helpers
-- Hosted builds ship with two runtime archives: legacy append-only `calynda_runtime.a` and default mark-and-sweep `calynda_runtime_ms.a`
-- `--gc legacy` and `--gc-plugin path.a` select alternate hosted backends at link time
-- Manual-memory helpers (`manual`, `manual checked`, `ptr<T>`, `stackalloc`, `cleanup`) continue to coexist with the GC-managed object model
+- Hosted programs use a garbage collector. The default is mark-and-sweep (`calynda_runtime_ms.a`); `--gc legacy` selects the append-only registry (`calynda_runtime.a`), and `--gc-plugin path.a` links a custom backend.
+- Manual memory (`manual`, `manual checked`, `ptr<T>`, `stackalloc`, `cleanup`) is separate from the GC-managed object model. Its helpers are in `runtime_manual.c` and `format/runtime_bounds.c`.
+- The boot runtime has no GC and no `malloc`. It allocates string and array objects from a fixed 64 KiB static buffer and never frees them.
 
-## Standard Library
+## Boot Runtime
 
-The runtime includes builtin objects:
-```c
-extern CalyndaRtPackage __calynda_pkg_stdlib;
-```
-
-Built-in callables:
-- `print()`: Output to stdout
-- `println()`: Output with newline
-- String operations
-- Math functions
+`runtime_boot.c` implements only part of the language: string equality, typed arrays (literal, index load and store, `car` / `cdr`, `.length`), integer division-by-zero trapping, `mmio<T>` loads and stores, and `fence` / `cacheclean` / `cachefinal`. `calynda build` and `calynda check` report by name each language feature a `boot` program uses that this runtime does not provide. `make test` checks that the list of boot exports in `../cli/native_link.c` matches the built archive.
 
 ## Debugging Support
 
@@ -258,36 +301,23 @@ bool calynda_rt_dump_layout(FILE *out);
 ## Platform-Specific Details
 
 ### x86-64 System V ABI
-- `CalyndaRtWord` passed in general-purpose registers
+- `CalyndaRtWord` passed in RDI, RSI, RDX, RCX, R8, R9, then on the stack
 - Return in RAX
-- Closures: captures in RDI, args in RSI
+- Closure environment register: R15
 
 ### AArch64
 - `CalyndaRtWord` passed in X0-X7
 - Return in X0
-- Closures: captures in X0, args in X1
+- Closure environment register: X28
+
+### RISC-V 64
+- `CalyndaRtWord` passed in A0-A7
+- Return in A0
+- Closure environment register: S11
 
 ## Design Notes
 
-- Runtime is written in C for portability
-- ABI is stable across compiler versions
-- Runtime is linked as static archives (`calynda_runtime.a`, `calynda_runtime_ms.a`, `calynda_runtime_boot.a`)
-- Runtime functions are prefixed with `__calynda_rt_` or `calynda_rt_`
-- Public API uses `calynda_rt_`, private uses `__calynda_rt_`
-## Changes in 1.0.0-alpha.8
-
-- No new runtime archive split or public helper family was required for alpha.8. The existing string-cast and template-build helpers continue to back the hosted fast path versus strong-context template lowering.
-- The new dynamic-call warnings, template advisories, omitted-array advisories, and size-focus mode are compile-time/tooling changes; the runtime ABI itself remains stable.
-
-## Changes in 1.0.0-alpha.7
-
-- Hosted runtime delivery now includes two GC backends: legacy `calynda_runtime.a` and default mark-and-sweep `calynda_runtime_ms.a`, plus a stable plugin surface for `--gc-plugin`.
-- The runtime helper layer now includes the low-level barrier/cache primitives and dedicated volatile MMIO load/store helpers backing `mmio<T>.value`.
-- The freestanding boot runtime keeps the boot/start split intact while sharing the new low-level barrier/cache helpers where appropriate.
-
-## Changes in 1.0.0-alpha.6
-
-- New module `runtime_nlr.c` implements the non-local-return slot stack used to lower `|var` early-return parameters. Public helpers: `__calynda_rt_nlr_push`, `__calynda_rt_nlr_invoke`, `__calynda_rt_nlr_check_pop`, `__calynda_rt_nlr_get_value`. Slots are thread-local.
-- `runtime_boot.c` (built into the freestanding boot archive) provides the bare-metal entry path. Its compilation flags add `-ffreestanding -fno-builtin -fno-stack-protector`; it deliberately avoids any libc/pthread dependency.
-- `runtime_format.c` and `runtime.c` gained user-input helpers (line-oriented and typed reads from stdin).
-- `runtime.c`, `runtime.h`, `runtime_internal.h`, `runtime_ops.c`, `runtime_union.c`, and `runtime_threads.c` were updated for `var` and `|var` interactions, the new boot archive layout, and `string`-form `car`/`cdr`.
+- The runtime is written in C.
+- The runtime ABI is not stable between compiler versions. Compiled programs must be linked against the runtime archives built from the same source as the compiler.
+- The runtime is linked as a static archive.
+- Runtime symbols are prefixed with `calynda_rt_`, `__calynda_rt_` or `__calynda_`. The compiler-emitted helper calls use the two underscore-prefixed forms.

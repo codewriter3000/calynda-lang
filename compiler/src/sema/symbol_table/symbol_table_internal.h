@@ -61,6 +61,10 @@ const Symbol *st_find_symbol_by_declaration_recursive(const Scope *scope,
 /* symbol_table_imports.c */
 bool st_add_package_symbol(SymbolTable *table, const AstProgram *program);
 bool st_add_import_symbols(SymbolTable *table, const AstProgram *program);
+bool st_validate_import_modules(SymbolTable *table,
+                                const AstProgram *program,
+                                const CarArchive *archive_deps,
+                                size_t archive_dep_count);
 bool st_symbol_table_load_archive_deps(SymbolTable *table,
                                        const AstProgram *program,
                                        const CarArchive *archive_deps,

@@ -1,0 +1,9 @@
+// expect-stdout: int32[] int32[] int32[] int32[] true false
+import io.stdlib;
+string show = (int32[] p) -> typeof(p);
+start -> {
+    int32[] xs = [1, 2, 3];
+    int32[] ys = xs;
+    stdlib.print(`${typeof(xs)} ${typeof(ys)} ${typeof([1, 2])} ${show(xs)} ${isarray(xs)} ${isint(xs)}`);
+    return 0;
+};

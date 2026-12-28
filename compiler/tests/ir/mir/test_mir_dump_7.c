@@ -151,7 +151,7 @@ void test_mir_dump_lowers_hetero_array_literal(void) {
 void test_mir_dump_cleanup_runs_before_manual_return(void) {
     static const char source[] =
         "int64 release = (int64 value) -> {\n"
-        "    free(value);\n"
+        "    manual { free(value); };\n"
         "    return value;\n"
         "};\n"
         "start(string[] args) -> {\n"

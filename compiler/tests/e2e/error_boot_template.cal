@@ -1,0 +1,6 @@
+// expect-error: boot code uses template literals and string concatenation
+// targets: x86_64
+boot -> {
+    string s = `value ${1}`;
+    return 0;
+};

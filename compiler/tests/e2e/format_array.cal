@@ -1,0 +1,7 @@
+// expect-stdout: [1, 2, 3]
+import io.stdlib;
+start -> {
+    int32[] xs = [1, 2, 3];
+    stdlib.print(`${xs}`);
+    return 0;
+};

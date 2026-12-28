@@ -105,31 +105,21 @@ AstExpression *parse_primary_expression(Parser *parser) {
     case TOK_LBRACKET:
         return parse_array_literal_expression(parser);
 
-    case TOK_MALLOC:
-    case TOK_CALLOC:
-    case TOK_REALLOC:
-    case TOK_FREE:
-    case TOK_DEREF:
-    case TOK_ADDR:
-    case TOK_OFFSET:
-    case TOK_STORE:
-    case TOK_CLEANUP:
-    case TOK_STACKALLOC: {
-        AstMemoryOpKind op_kind;
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) case TOK_##id:
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+    {
+        AstMemoryOpKind op_kind = AST_MEMORY_FREE;
         size_t expected_args;
 
         switch (token->type) {
-        case TOK_MALLOC:  op_kind = AST_MEMORY_MALLOC;  expected_args = 1; break;
-        case TOK_CALLOC:  op_kind = AST_MEMORY_CALLOC;  expected_args = 2; break;
-        case TOK_REALLOC: op_kind = AST_MEMORY_REALLOC; expected_args = 2; break;
-        case TOK_DEREF:   op_kind = AST_MEMORY_DEREF;   expected_args = 1; break;
-        case TOK_ADDR:    op_kind = AST_MEMORY_ADDR;    expected_args = 1; break;
-        case TOK_OFFSET:  op_kind = AST_MEMORY_OFFSET;  expected_args = 2; break;
-        case TOK_STORE:   op_kind = AST_MEMORY_STORE;   expected_args = 2; break;
-        case TOK_CLEANUP: op_kind = AST_MEMORY_CLEANUP; expected_args = 2; break;
-        case TOK_STACKALLOC: op_kind = AST_MEMORY_STACKALLOC; expected_args = 1; break;
-        default:          op_kind = AST_MEMORY_FREE;    expected_args = 1; break;
+#define CALYNDA_MEMORY_OP(name, id, arity, summary) \
+        case TOK_##id: op_kind = AST_MEMORY_##id; break;
+#include "../surface/builtins.def"
+#undef CALYNDA_MEMORY_OP
+        default: break;
         }
+        expected_args = ast_memory_op_arity(op_kind);
 
         expression = ast_expression_new(AST_EXPR_MEMORY_OP);
         if (!expression) {

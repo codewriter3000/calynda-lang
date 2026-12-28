@@ -1,0 +1,30 @@
+// A top-level function is a value: it can be stored, passed and kept in arr<?>.
+// expect-stdout: 3
+// expect-stdout: 3
+// expect-stdout: 2.5
+// expect-stdout: function 7
+// expect-stdout: 13
+// expect-stdout: 3
+// expect-stdout: 2.5 function int32
+import io.stdlib;
+int32 add = (int32 a, int32 b) -> a + b;
+float64 half = (float64 v) -> v / 2.0;
+int32 apply = (var f) -> int32(f(1, 2));
+void worker = () -> { exit; };
+start -> {
+    var f = add;
+    var g = half;
+    stdlib.print(f(1, 2));
+    stdlib.print(apply(add));
+    stdlib.print(float64(g(5.0)));
+    stdlib.print(`${typeof(f)} ${add(3, 4)}`);
+    var h = add;
+    stdlib.print(h(6, 7));
+    stdlib.print(apply(add));
+    arr<?> fs = [add, half, 5];
+    var second = fs[1];
+    stdlib.print(`${float64(second(5.0))} ${typeof(fs[0])} ${typeof(fs[2])}`);
+    Thread t = spawn worker;
+    t.join();
+    return 0;
+};

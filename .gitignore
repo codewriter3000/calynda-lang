@@ -21,3 +21,8 @@ Thumbs.db
 
 vscode-calynda/*.vsix
 *.zip
+# Dependencies and generated output (never commit)
+node_modules/
+/build/
+**/build/
+mcp-server/dist/

@@ -2,6 +2,7 @@
 #define CALYNDA_LIR_H
 
 #include "lir_instr_types.h"
+#include "diagnostic.h"
 
 typedef enum {
     LIR_TERM_NONE = 0,
@@ -69,12 +70,7 @@ struct LirUnit {
     bool           is_boot;
 };
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} LirBuildError;
+typedef CalyndaDiagnostic LirBuildError;
 
 typedef struct {
     LirUnit      *units;

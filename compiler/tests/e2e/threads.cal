@@ -1,0 +1,10 @@
+// expect-stdout: in thread
+// expect-stdout: 42
+import io.stdlib;
+start -> {
+    Thread t = spawn () -> { stdlib.print("in thread"); };
+    t.join();
+    Future<int32> f = spawn () -> 41 + 1;
+    stdlib.print(`${f.get()}`);
+    return 0;
+};

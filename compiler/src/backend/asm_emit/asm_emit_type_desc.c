@@ -150,7 +150,7 @@ AsmTypeDescriptorLiteral *ae_ensure_type_descriptor_literal(AsmEmitContext *cont
         (literal.generic_param_count > 0 && !literal.generic_tags_label) ||
         (literal.variant_count > 0 &&
          (!literal.variant_names_label || !literal.variant_tags_label)) ||
-        !ae_reserve_items((void **)&context->type_descriptors,
+        !calynda_reserve_items((void **)&context->type_descriptors,
                           &context->type_descriptor_capacity,
                           context->type_descriptor_count + 1,
                           sizeof(*context->type_descriptors))) {
@@ -172,28 +172,6 @@ AsmTypeDescriptorLiteral *ae_ensure_type_descriptor_literal(AsmEmitContext *cont
     return &context->type_descriptors[context->type_descriptor_count - 1];
 }
 
-bool ae_translate_type_descriptor_operand(AsmEmitContext *context,
-                                          const char *operand_text,
-                                          AsmOperand *operand) {
-    AsmTypeDescriptorLiteral *literal;
-    char *encoded;
-
-    if (!context || !operand_text || !operand) {
-        return false;
-    }
-    encoded = ae_between_parens(operand_text, "typedesc(");
-    if (!encoded) {
-        return false;
-    }
-    literal = ae_ensure_type_descriptor_literal(context, encoded);
-    free(encoded);
-    if (!literal) {
-        return false;
-    }
-    operand->kind = ASM_OPERAND_ADDRESS;
-    operand->text = ae_copy_text(literal->descriptor_label);
-    return operand->text != NULL;
-}
 
 bool ae_emit_type_descriptors(FILE *out, const AsmEmitContext *context) {
     size_t i;

@@ -70,7 +70,7 @@ void test_keywords(void) {
         "int8 int16 int32 int64 uint8 uint16 uint32 uint64 "
         "float32 float64 bool char string "
         "export as internal static thread_local union manual arr ptr mmio "
-        "malloc calloc realloc free deref addr offset store cleanup stackalloc layout";
+        "layout";
 
     TokenType expected[] = {
         TOK_PACKAGE, TOK_IMPORT, TOK_START, TOK_BOOT, TOK_VAR,
@@ -81,8 +81,7 @@ void test_keywords(void) {
         TOK_FLOAT32, TOK_FLOAT64, TOK_BOOL, TOK_CHAR, TOK_STRING,
         TOK_EXPORT, TOK_AS, TOK_INTERNAL, TOK_STATIC, TOK_THREAD_LOCAL, TOK_UNION,
         TOK_MANUAL, TOK_ARR, TOK_PTR, TOK_MMIO,
-        TOK_MALLOC, TOK_CALLOC, TOK_REALLOC, TOK_FREE,
-        TOK_DEREF, TOK_ADDR, TOK_OFFSET, TOK_STORE, TOK_CLEANUP, TOK_STACKALLOC, TOK_LAYOUT,
+        TOK_LAYOUT,
         TOK_EOF
     };
 
@@ -233,4 +232,62 @@ void test_float_literals(void) {
     }
     free(normalized);
 
-#include "test_tokenizer_2_p2.inc"
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_FLOAT_LIT, "1_e10");
+    normalized = copy_token_text_without_underscores(tok);
+    value = normalized ? strtod(normalized, NULL) : 0.0;
+    tests_run++;
+    if (normalized && value == 1e10) {
+        tests_passed++;
+    } else {
+        tests_failed++;
+        fprintf(stderr, "  FAIL [%s:%d] underscored exponent value parsed incorrectly\n",
+                __FILE__, __LINE__);
+    }
+    free(normalized);
+}
+
+
+/* ------------------------------------------------------------------ */
+/*  Test: char literals                                               */
+/* ------------------------------------------------------------------ */
+
+void test_char_literals(void) {
+    Tokenizer t;
+    Token tok;
+
+    tokenizer_init(&t, "'a' '\\n' '\\\\' '\\u0041'");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_CHAR_LIT, "'a'");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_CHAR_LIT, "'\\n'");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_CHAR_LIT, "'\\\\'");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_CHAR_LIT, "'\\u0041'");
+}
+
+
+/* ------------------------------------------------------------------ */
+/*  Test: string literals                                             */
+/* ------------------------------------------------------------------ */
+
+void test_string_literals(void) {
+    Tokenizer t;
+    Token tok;
+
+    tokenizer_init(&t, "\"hello\" \"with\\nescapes\" \"\"");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_STRING_LIT, "\"hello\"");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_STRING_LIT, "\"with\\nescapes\"");
+
+    tok = tokenizer_next(&t);
+    ASSERT_TOKEN(tok, TOK_STRING_LIT, "\"\"");
+}

@@ -99,3 +99,31 @@ CalyndaRtWord __calynda_stackalloc(CalyndaRtWord size) {
        contract. */
     return (CalyndaRtWord)(uintptr_t)malloc((size_t)size);
 }
+
+/*
+ * A float32 is four bytes in memory and a double in a register (see
+ * rt_double_from_word). These convert between the two forms for
+ * deref() and store() through ptr<float32>.
+ */
+CalyndaRtWord __calynda_float32_from_bits(CalyndaRtWord bits) {
+    uint32_t single_bits = (uint32_t)bits;
+    float single;
+    double value;
+    CalyndaRtWord word;
+
+    memcpy(&single, &single_bits, sizeof(single));
+    value = (double)single;
+    memcpy(&word, &value, sizeof(word));
+    return word;
+}
+
+CalyndaRtWord __calynda_float32_to_bits(CalyndaRtWord word) {
+    double value;
+    float single;
+    uint32_t single_bits;
+
+    memcpy(&value, &word, sizeof(value));
+    single = (float)value;
+    memcpy(&single_bits, &single, sizeof(single_bits));
+    return (CalyndaRtWord)single_bits;
+}

@@ -170,6 +170,8 @@ static CalyndaRtTypeTag rt_tag_of_word(CalyndaRtWord word) {
     case CALYNDA_RT_OBJECT_CLOSURE:      return CALYNDA_RT_TYPE_CLOSURE;
     case CALYNDA_RT_OBJECT_HETERO_ARRAY: return CALYNDA_RT_TYPE_HETERO_ARRAY;
     case CALYNDA_RT_OBJECT_UNION:        return CALYNDA_RT_TYPE_UNION;
+    case CALYNDA_RT_OBJECT_BOX:
+        return (CalyndaRtTypeTag)((const CalyndaRtBox *)(const void *)header)->type_tag;
     default:                             return CALYNDA_RT_TYPE_EXTERNAL;
     }
 }
@@ -200,6 +202,12 @@ CalyndaRtWord __calynda_rt_hetero_array_append(CalyndaRtWord arr_word, CalyndaRt
     if (n > 0 && old_arr->elements) {
         memcpy(new_elems, old_arr->elements, n * sizeof(*new_elems));
     }
+    /* A boxed element stores what it holds, under the type it carries. */
+    CalyndaRtTypeTag element_tag;
+
+    if (!rt_unbox(element, &element, &element_tag)) {
+        element_tag = rt_tag_of_word(element);
+    }
     new_elems[n] = element;
 
     new_vtags = calloc(n + 1, sizeof(*new_vtags));
@@ -211,6 +219,227 @@ CalyndaRtWord __calynda_rt_hetero_array_append(CalyndaRtWord arr_word, CalyndaRt
     if (n > 0 && old_arr->type_desc && old_arr->type_desc->variant_payload_tags) {
         memcpy(new_vtags, old_arr->type_desc->variant_payload_tags, n * sizeof(*new_vtags));
     }
-    new_vtags[n] = rt_tag_of_word(element);
+    new_vtags[n] = element_tag;
 
-#include "runtime_union_p2.inc"
+    new_gtag = CALYNDA_RT_TYPE_RAW_WORD;
+    memset(&new_desc, 0, sizeof(new_desc));
+    new_desc.name = old_arr->type_desc ? old_arr->type_desc->name : "arr";
+    new_desc.generic_param_count = 1;
+    new_desc.generic_param_tags = &new_gtag;
+    new_desc.variant_count = n + 1;
+    new_desc.variant_payload_tags = new_vtags;
+
+    result = __calynda_rt_hetero_array_new(&new_desc, n + 1, new_elems);
+    free(new_elems);
+    free(new_vtags);
+    return result;
+}
+
+CalyndaRtWord __calynda_rt_hetero_array_cdr(CalyndaRtWord arr_word) {
+    const CalyndaRtObjectHeader *header = calynda_rt_as_object(arr_word);
+    const CalyndaRtHeteroArray *old_arr;
+    CalyndaRtTypeDescriptor new_desc;
+    CalyndaRtTypeTag new_gtag;
+    CalyndaRtTypeTag *new_vtags;
+    CalyndaRtWord *new_elems;
+    size_t n;
+    CalyndaRtWord result;
+
+    if (!header || header->kind != CALYNDA_RT_OBJECT_HETERO_ARRAY) {
+        fprintf(stderr, "runtime: __calynda_rt_hetero_array_cdr expects a hetero array\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_ERROR);
+    }
+
+    old_arr = (const CalyndaRtHeteroArray *)(const void *)header;
+    n = old_arr->count;
+
+    if (n == 0) {
+        fprintf(stderr, "runtime: cdr() called on an empty hetero array\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_ERROR);
+    }
+
+    if (n == 1) {
+        /* Return an empty hetero array */
+        memset(&new_desc, 0, sizeof(new_desc));
+        new_desc.name = old_arr->type_desc ? old_arr->type_desc->name : "arr";
+        return __calynda_rt_hetero_array_new(&new_desc, 0, NULL);
+    }
+
+    new_elems = calloc(n - 1, sizeof(*new_elems));
+    if (!new_elems) {
+        fprintf(stderr, "runtime: out of memory in hetero_array_cdr\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_OOM);
+    }
+    if (old_arr->elements) {
+        memcpy(new_elems, old_arr->elements + 1, (n - 1) * sizeof(*new_elems));
+    }
+
+    new_vtags = calloc(n - 1, sizeof(*new_vtags));
+    if (!new_vtags) {
+        free(new_elems);
+        fprintf(stderr, "runtime: out of memory in hetero_array_cdr\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_OOM);
+    }
+    if (old_arr->type_desc && old_arr->type_desc->variant_payload_tags) {
+        memcpy(new_vtags, old_arr->type_desc->variant_payload_tags + 1,
+               (n - 1) * sizeof(*new_vtags));
+    }
+
+    new_gtag = CALYNDA_RT_TYPE_RAW_WORD;
+    memset(&new_desc, 0, sizeof(new_desc));
+    new_desc.name = old_arr->type_desc ? old_arr->type_desc->name : "arr";
+    new_desc.generic_param_count = 1;
+    new_desc.generic_param_tags = &new_gtag;
+    new_desc.variant_count = n - 1;
+    new_desc.variant_payload_tags = new_vtags;
+
+    result = __calynda_rt_hetero_array_new(&new_desc, n - 1, new_elems);
+    free(new_elems);
+    free(new_vtags);
+    return result;
+}CalyndaRtWord __calynda_rt_hetero_array_prepend(CalyndaRtWord element, CalyndaRtWord arr_word) {
+    const CalyndaRtObjectHeader *header = calynda_rt_as_object(arr_word);
+    const CalyndaRtHeteroArray *old_arr;
+    CalyndaRtTypeDescriptor new_desc;
+    CalyndaRtTypeTag new_gtag;
+    CalyndaRtTypeTag *new_vtags;
+    CalyndaRtWord *new_elems;
+    size_t n;
+    CalyndaRtWord result;
+
+    if (!header || header->kind != CALYNDA_RT_OBJECT_HETERO_ARRAY) {
+        fprintf(stderr, "runtime: __calynda_rt_hetero_array_prepend expects a hetero array\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_ERROR);
+    }
+
+    old_arr = (const CalyndaRtHeteroArray *)(const void *)header;
+    n = old_arr->count;
+
+    new_elems = calloc(n + 1, sizeof(*new_elems));
+    if (!new_elems) {
+        fprintf(stderr, "runtime: out of memory in hetero_array_prepend\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_OOM);
+    }
+    /* A boxed element stores what it holds, under the type it carries. */
+    CalyndaRtTypeTag element_tag;
+
+    if (!rt_unbox(element, &element, &element_tag)) {
+        element_tag = rt_tag_of_word(element);
+    }
+    new_elems[0] = element;
+    if (n > 0 && old_arr->elements) {
+        memcpy(new_elems + 1, old_arr->elements, n * sizeof(*new_elems));
+    }
+
+    new_vtags = calloc(n + 1, sizeof(*new_vtags));
+    if (!new_vtags) {
+        free(new_elems);
+        fprintf(stderr, "runtime: out of memory in hetero_array_prepend\n");
+        rt_fatal_now(CALYNDA_RT_EXIT_RUNTIME_OOM);
+    }
+    new_vtags[0] = element_tag;
+    if (n > 0 && old_arr->type_desc && old_arr->type_desc->variant_payload_tags) {
+        memcpy(new_vtags + 1, old_arr->type_desc->variant_payload_tags, n * sizeof(*new_vtags));
+    }
+
+    new_gtag = CALYNDA_RT_TYPE_RAW_WORD;
+    memset(&new_desc, 0, sizeof(new_desc));
+    new_desc.name = old_arr->type_desc ? old_arr->type_desc->name : "arr";
+    new_desc.generic_param_count = 1;
+    new_desc.generic_param_tags = &new_gtag;
+    new_desc.variant_count = n + 1;
+    new_desc.variant_payload_tags = new_vtags;
+
+    result = __calynda_rt_hetero_array_new(&new_desc, n + 1, new_elems);
+    free(new_elems);
+    free(new_vtags);
+    return result;
+}
+
+/* ---- Boxed scalars ------------------------------------------------------ */
+
+CalyndaRtWord rt_box_scalar(CalyndaRtWord payload, CalyndaRtTypeTag tag) {
+    CalyndaRtBox *box = rt_alloc_managed(sizeof(*box));
+
+    box->header.magic = CALYNDA_RT_OBJECT_MAGIC;
+    box->header.kind = CALYNDA_RT_OBJECT_BOX;
+    box->type_tag = (uint64_t)tag;
+    box->payload = payload;
+    return rt_make_object_word(box);
+}
+
+bool rt_unbox(CalyndaRtWord word, CalyndaRtWord *payload_out, CalyndaRtTypeTag *tag_out) {
+    const CalyndaRtObjectHeader *header = calynda_rt_as_object(word);
+    const CalyndaRtBox *box;
+
+    if (!header || header->kind != CALYNDA_RT_OBJECT_BOX) {
+        return false;
+    }
+    box = (const CalyndaRtBox *)(const void *)header;
+    if (payload_out) {
+        *payload_out = box->payload;
+    }
+    if (tag_out) {
+        *tag_out = (CalyndaRtTypeTag)box->type_tag;
+    }
+    return true;
+}
+
+void rt_dynamic_type_text(CalyndaRtWord value, char *buffer, size_t buffer_size) {
+    const CalyndaRtObjectHeader *header;
+    const char *name = "external";
+
+    if (value == 0) {
+        snprintf(buffer, buffer_size, "null");
+        return;
+    }
+    header = calynda_rt_as_object(value);
+    if (!header) {
+        /* Not a dynamic value at all: a bare number reached an untyped slot. */
+        snprintf(buffer, buffer_size, "int64");
+        return;
+    }
+    switch ((CalyndaRtObjectKind)header->kind) {
+    case CALYNDA_RT_OBJECT_BOX:
+        name = calynda_type_tag_name(
+            (CalyndaRtTypeTag)((const CalyndaRtBox *)(const void *)header)->type_tag);
+        break;
+    case CALYNDA_RT_OBJECT_STRING:
+        name = "string";
+        break;
+    case CALYNDA_RT_OBJECT_ARRAY:
+        snprintf(buffer, buffer_size, "%s[]",
+                 calynda_type_tag_name(
+                     (CalyndaRtTypeTag)((const CalyndaRtArray *)(const void *)header)->element_tag));
+        return;
+    case CALYNDA_RT_OBJECT_HETERO_ARRAY:
+        name = "arr<?>";
+        break;
+    case CALYNDA_RT_OBJECT_UNION: {
+        const CalyndaRtUnion *u = (const CalyndaRtUnion *)(const void *)header;
+
+        name = (u->type_desc && u->type_desc->name) ? u->type_desc->name : "union";
+        break;
+    }
+    case CALYNDA_RT_OBJECT_CLOSURE:
+    case CALYNDA_RT_OBJECT_EXTERN_CALLABLE:
+        name = "function";
+        break;
+    case CALYNDA_RT_OBJECT_PACKAGE:
+        name = "package";
+        break;
+    case CALYNDA_RT_OBJECT_THREAD:
+        name = "Thread";
+        break;
+    case CALYNDA_RT_OBJECT_MUTEX:
+        name = "Mutex";
+        break;
+    case CALYNDA_RT_OBJECT_FUTURE:
+        name = "Future";
+        break;
+    case CALYNDA_RT_OBJECT_ATOMIC:
+        name = "Atomic";
+        break;
+    }
+    snprintf(buffer, buffer_size, "%s", name);
+}

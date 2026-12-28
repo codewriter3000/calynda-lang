@@ -51,14 +51,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -103,7 +104,7 @@ void test_symbol_table_import_alias(void) {
 /* ------------------------------------------------------------------ */
 void test_symbol_table_import_selective(void) {
     const char *source =
-        "import io.stdlib.{print, readLine};\n"
+        "import io.stdlib.{print, input};\n"
         "int32 x = 0;\n";
     Parser parser;
     AstProgram program;
@@ -118,13 +119,13 @@ void test_symbol_table_import_selective(void) {
 
     {
         const Symbol *print_sym = symbol_table_find_import(&table, "print");
-        const Symbol *readline_sym = symbol_table_find_import(&table, "readLine");
+        const Symbol *readline_sym = symbol_table_find_import(&table, "input");
         REQUIRE_TRUE(print_sym != NULL, "selective import 'print' found");
         ASSERT_EQ_STR("io.stdlib.print", print_sym->qualified_name,
                        "selective import print qualified");
-        REQUIRE_TRUE(readline_sym != NULL, "selective import 'readLine' found");
-        ASSERT_EQ_STR("io.stdlib.readLine", readline_sym->qualified_name,
-                       "selective import readLine qualified");
+        REQUIRE_TRUE(readline_sym != NULL, "selective import 'input' found");
+        ASSERT_EQ_STR("io.stdlib.input", readline_sym->qualified_name,
+                       "selective import input qualified");
     }
 
     symbol_table_free(&table);
@@ -239,4 +240,79 @@ void test_symbol_table_thread_local_flag(void) {
     parser_free(&parser);
 }
 
-#include "test_symbol_table_5_p2.inc"
+void test_symbol_table_allows_future_atomic_builtin_identifiers(void) {
+    const char *source =
+        "start(string[] args) -> {\n"
+        "    Future<int32> futureValue = Future.new();\n"
+        "    Atomic<int32> atomicValue = Atomic.new();\n"
+        "    return 0;\n"
+        "};\n";
+    Parser parser;
+    AstProgram program;
+    SymbolTable table;
+
+    parser_init(&parser, source);
+    REQUIRE_TRUE(parser_parse_program(&parser, &program), "parse Future/Atomic builtin identifiers");
+
+    symbol_table_init(&table);
+    REQUIRE_TRUE(symbol_table_build(&table, &program), "build symbols Future/Atomic builtin identifiers");
+    ASSERT_EQ_INT(0, (int)table.unresolved_count,
+                  "Future/Atomic builtin identifiers do not become unresolved");
+
+    symbol_table_free(&table);
+    ast_program_free(&program);
+    parser_free(&parser);
+}
+
+void test_symbol_table_allows_car_cdr_builtin_identifiers(void) {
+    const char *source =
+        "start(string[] args) -> {\n"
+        "    int32[] values = [1, 2, 3];\n"
+        "    int32 head = car(values);\n"
+        "    int32[] tail = cdr(values);\n"
+        "    return head + int32(tail.length);\n"
+        "};\n";
+    Parser parser;
+    AstProgram program;
+    SymbolTable table;
+
+    parser_init(&parser, source);
+    REQUIRE_TRUE(parser_parse_program(&parser, &program), "parse car/cdr builtin identifiers");
+
+    symbol_table_init(&table);
+    REQUIRE_TRUE(symbol_table_build(&table, &program), "build symbols car/cdr builtin identifiers");
+    ASSERT_EQ_INT(0, (int)table.unresolved_count,
+                  "car/cdr builtin identifiers do not become unresolved");
+
+    symbol_table_free(&table);
+    ast_program_free(&program);
+    parser_free(&parser);
+}
+
+void test_symbol_table_allows_type_query_builtin_identifiers(void) {
+    const char *source =
+        "start(string[] args) -> {\n"
+        "    int32[] values = [1, 2, 3];\n"
+        "    arr<?> mixed = [1, true];\n"
+        "    string typeName = typeof(values);\n"
+        "    bool ok = isint(1) && isfloat(float64(1)) && isbool(true) &&\n"
+        "              isstring(typeName) && isarray(values) && isarray(mixed) &&\n"
+        "              issametype(values, cdr(values));\n"
+        "    return ok ? 0 : 1;\n"
+        "};\n";
+    Parser parser;
+    AstProgram program;
+    SymbolTable table;
+
+    parser_init(&parser, source);
+    REQUIRE_TRUE(parser_parse_program(&parser, &program), "parse typeof/is* builtin identifiers");
+
+    symbol_table_init(&table);
+    REQUIRE_TRUE(symbol_table_build(&table, &program), "build symbols typeof/is* builtin identifiers");
+    ASSERT_EQ_INT(0, (int)table.unresolved_count,
+                  "typeof/is* builtin identifiers do not become unresolved");
+
+    symbol_table_free(&table);
+    ast_program_free(&program);
+    parser_free(&parser);
+}

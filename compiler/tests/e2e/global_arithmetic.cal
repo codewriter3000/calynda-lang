@@ -1,0 +1,9 @@
+// Global variables are read by value on every target.
+// expect-exit: 17
+int32 counter = 5;
+int32 limit = counter * 2 + 1;
+start -> {
+    counter = counter + limit;
+    counter += 1;
+    return counter;
+};

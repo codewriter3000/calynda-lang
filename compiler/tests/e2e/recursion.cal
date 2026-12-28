@@ -1,0 +1,8 @@
+// expect-stdout: 55 6
+import io.stdlib;
+int32 fib = (int32 n) -> n <= 1 ? n : fib(n - 1) + fib(n - 2);
+int32 fact = (int32 n) -> n <= 1 ? 1 : n * fact(n - 1);
+start -> {
+    stdlib.print(`${fib(10)} ${fact(3)}`);
+    return 0;
+};

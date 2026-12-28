@@ -2,110 +2,108 @@
 
 ## Overview
 
-The LIR is the third and final intermediate representation before native code generation. It performs machine-independent optimizations and prepares for register allocation.
+The LIR is the third and final intermediate representation before native code generation. It is built from MIR one unit at a time and keeps the same basic-block structure. It is target-independent and performs no optimization passes.
 
 ## Purpose
 
-- Lower MIR to a more machine-friendly form
-- Introduce explicit memory operations (spills, loads)
-- Perform slot allocation (pre-register allocation)
-- Make calling conventions explicit
-- Optimize instruction sequences
-- Prepare for target-specific code generation
+- Lower MIR to a form that maps directly onto frame slots and virtual registers
+- Assign every MIR local (parameter, local, capture, synthetic) to a slot
+- Turn MIR temporaries into virtual registers
+- Make the calling convention explicit: incoming arguments and captures are stored into slots at the start of the entry block, and outgoing arguments are separate instructions before a call
+- Carry `asm` unit bodies and the `boot` flag through unchanged for the backend
 
 ## Key Components
 
 ### Files
 
-- **lir.c/h**: LIR program structure and API
-- **lir_instr_types.h**: LIR instruction types
-- **lir_internal.h**: Internal data structures
-- **lir_lower.c**: Main lowering driver (MIR → LIR)
+- **lir.c/h**: LIR program structure and public API (init, free, build, errors)
+- **lir_instr_types.h**: Slot, operand and instruction types
+- **lir_internal.h**: Internal build context and helper declarations
+- **lir_lower.c**: Lowering driver (MIR unit, block and terminator → LIR)
 - **lir_lower_instr.c**: Instruction lowering
-- **lir_lower_instr_ext.c**: Extended instruction lowering
-- **lir_lower_instr_stores.c**: Store operation lowering
-- **lir_helpers.c**: Helper functions
-- **lir_memory.c**: Memory management
-- **lir_dump.c**: LIR visualization
-- **lir_dump_instr.c**: Instruction dumping
-- **lir_dump_helpers.c**: Dump utilities
-- **lir_dump_internal.h**: Internal dump helpers
+- **lir_lower_instr_ext.c**: Lowering of the remaining instruction kinds
+- **lir_lower_instr_stores.c**: Store lowering (slot, global, index, member)
+- **lir_helpers.c**: Error reporting, operand conversion from MIR values, append helpers
+- **lir_memory.c**: Growth and free functions for LIR data
+- **lir_dump.c**, **lir_dump_instr.c**, **lir_dump_helpers.c**, **lir_dump_internal.h**: Text dump of a LIR program
 
 ## Key Concepts
 
 ### Slots
-LIR uses "slots" instead of arbitrary temporaries:
+
+Every MIR local becomes a slot. The slot kinds mirror the MIR local kinds:
+
 ```c
 typedef enum {
-    LIR_SLOT_PARAMETER,
+    LIR_SLOT_PARAMETER = 0,
     LIR_SLOT_LOCAL,
-    LIR_SLOT_TEMP
+    LIR_SLOT_CAPTURE,
+    LIR_SLOT_SYNTHETIC
 } LirSlotKind;
 ```
 
-Each slot represents:
-- A function parameter
-- A local variable
-- A temporary value
+A slot records its name, symbol, checked type, whether it is `final`, and its index in the unit.
 
-### Virtual Registers
-LIR introduces virtual registers that will later be allocated to physical registers:
+### Operands
+
+An operand is a virtual register, a slot, a global name, or a literal, and always carries its checked type:
+
 ```c
 typedef struct {
-    size_t vreg_index;
-    CheckedType type;
+    LirOperandKind kind;   /* VREG, SLOT, GLOBAL or LITERAL */
+    CheckedType    type;
+    union {
+        size_t vreg_index;
+        size_t slot_index;
+        char  *global_name;
+        struct {
+            AstLiteralKind kind;
+            char          *text;
+            bool           bool_value;
+        } literal;
+    } as;
 } LirOperand;
 ```
 
+Virtual registers are assigned to physical registers or spill slots later, in the codegen phase.
+
 ### Calling Convention Preparation
-LIR makes function calls explicit:
-- Argument passing order
-- Return value handling
-- Caller-saved vs callee-saved registers (prepared for)
 
-## Transformations from MIR
-
-1. **Slot Allocation**: Assign each MIR local/temp to a LIR slot
-2. **Virtual Register Introduction**: Create vregs for instruction operands
-3. **Instruction Selection Hints**: Mark instructions with patterns for codegen
-4. **Control Flow Preservation**: Keep same basic block structure
-5. **Memory Operation Lowering**: Explicit load/store for complex types
+- The entry block of each unit begins with one `LIR_INSTR_INCOMING_CAPTURE` per capture slot and one `LIR_INSTR_INCOMING_ARG` per parameter slot.
+- Each call argument is emitted as a `LIR_INSTR_OUTGOING_ARG` with its argument index; the `LIR_INSTR_CALL` that follows records only the callee and the argument count.
+- Which physical registers carry arguments is decided by the backend, not here.
 
 ## Data Structures
 
 ### LIR Unit
+
 ```c
-typedef struct LirUnit {
+struct LirUnit {
+    LirUnitKind    kind;        /* START, BINDING, INIT, LAMBDA or ASM */
     char          *name;
+    const Symbol  *symbol;
     CheckedType    return_type;
     LirSlot       *slots;
+    size_t         slot_count;
+    size_t         capture_count;
+    size_t         parameter_count;
     size_t         virtual_register_count;
     LirBasicBlock *blocks;
-} LirUnit;
+    size_t         block_count;
+    char          *asm_body;    /* ASM units only */
+    size_t         asm_body_length;
+    bool           is_boot;     /* START units only */
+    /* capacity fields omitted */
+};
 ```
 
 ### LIR Instruction
-```c
-typedef struct {
-    LirInstructionKind kind;
-    LirOperand         dest;
-    LirOperand         operands[3];
-    // Kind-specific data...
-} LirInstruction;
-```
 
-### LIR Operand Types
-- **Virtual Register**: `vreg_42`
-- **Immediate**: Constant values
-- **Slot**: Direct reference to stack slot
-- **Global Symbol**: Function or data name
+`LirInstruction` is a tagged union: a `LirInstructionKind` and one payload struct per kind. The kinds are incoming argument, incoming capture, outgoing argument, binary, unary, closure, call, cast, member load, index load, array literal, template, store to slot / global / index / member, union new / get tag / get payload, and heterogeneous array new. An array-literal instruction records the static type of one element, which the runtime array object stores.
 
-## Optimization Opportunities
+### Terminators
 
-- **Redundant Load/Store Elimination**
-- **Copy Propagation**
-- **Dead Store Elimination**
-- **Instruction Combining**
+Each block ends in a `LirTerminator`: return (with or without a value), jump, branch on a condition, or throw.
 
 ## Usage
 
@@ -122,12 +120,9 @@ lir_dump_program(stdout, &lir);
 lir_program_free(&lir);
 ```
 
+`lir_format_error` formats a `LirBuildError` into a caller-supplied buffer, and `lir_dump_program_to_string` returns the dump as a heap-allocated string.
+
 ## Design Notes
 
-- LIR is still target-independent but closer to machine code
-- LIR separates logical operations from physical register assignment
-- LIR enables cross-platform optimizations before target selection
-- LIR is designed to make register allocation straightforward
-## Changes in 1.0.0-alpha.6
-
-- No surface-language changes land in LIR for this release. The pass continues to receive MIR with reference-captured locals already lowered into closure-record loads/stores.
+- LIR is target-independent; the target is chosen in the codegen phase.
+- LIR separates logical operations from physical register assignment.

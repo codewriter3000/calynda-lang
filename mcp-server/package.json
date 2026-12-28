@@ -6,8 +6,12 @@
   "bin": {
     "calynda-mcp": "dist/index.js"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc",
+    "sync": "node scripts/sync-from-compiler.mjs",
     "test": "npm run build && node tests/regression.js",
     "watch": "tsc --watch",
     "prepare": "npm run build",

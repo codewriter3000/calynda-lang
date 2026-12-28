@@ -152,8 +152,18 @@ Symbol *st_symbol_new(SymbolTable *table, SymbolKind kind,
                       bool is_internal, bool is_thread_local,
                       AstSourceSpan declaration_span,
                       const void *declaration, Scope *scope) {
-    Symbol *symbol = calloc(1, sizeof(*symbol));
+    Symbol *symbol;
 
+    /* The runtime's own functions are named __calynda_...; a program's
+     * declaration with such a name would be mistaken for one of them. */
+    if (name && strncmp(name, "__calynda_", 10) == 0) {
+        st_set_error_at(table, declaration_span, NULL,
+                        "'%s' cannot be declared: names beginning with '__calynda_' are reserved for the runtime.",
+                        name);
+        return NULL;
+    }
+
+    symbol = calloc(1, sizeof(*symbol));
     if (!symbol) {
         st_set_error(table, "Out of memory while creating a symbol.");
         return NULL;
@@ -244,4 +254,52 @@ bool st_scope_append_overload_set(SymbolTable *table,
     OverloadSet **resized;
     size_t new_capacity;
 
-#include "symbol_table_core_p2.inc"
+    if (scope->overload_set_count < scope->overload_set_capacity) {
+        scope->overload_sets[scope->overload_set_count++] = overload_set;
+        return true;
+    }
+
+    new_capacity = (scope->overload_set_capacity == 0)
+        ? 4
+        : scope->overload_set_capacity * 2;
+    resized = realloc(scope->overload_sets, new_capacity * sizeof(*scope->overload_sets));
+    if (!resized) {
+        st_set_error(table, "Out of memory while growing scope overload sets.");
+        return false;
+    }
+
+    scope->overload_sets = resized;
+    scope->overload_set_capacity = new_capacity;
+    scope->overload_sets[scope->overload_set_count++] = overload_set;
+    return true;
+}
+
+bool st_overload_set_append_symbol(SymbolTable *table,
+                                   OverloadSet *overload_set,
+                                   Symbol *symbol) {
+    Symbol **resized;
+    size_t new_capacity;
+
+    if (!overload_set || !symbol) {
+        return false;
+    }
+
+    if (overload_set->symbol_count < overload_set->symbol_capacity) {
+        overload_set->symbols[overload_set->symbol_count++] = symbol;
+        return true;
+    }
+
+    new_capacity = (overload_set->symbol_capacity == 0)
+        ? 4
+        : overload_set->symbol_capacity * 2;
+    resized = realloc(overload_set->symbols, new_capacity * sizeof(*overload_set->symbols));
+    if (!resized) {
+        st_set_error(table, "Out of memory while growing overload-set members.");
+        return false;
+    }
+
+    overload_set->symbols = resized;
+    overload_set->symbol_capacity = new_capacity;
+    overload_set->symbols[overload_set->symbol_count++] = symbol;
+    return true;
+}

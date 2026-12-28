@@ -31,7 +31,7 @@ char *semantic_dump_program_to_string(const SymbolTable *symbols,
     }
 
     if (!sd_builder_start_line(&builder, 0) ||
-        !sd_builder_append(&builder, "SemanticProgram") ||
+        !calynda_text_append(&builder, "SemanticProgram") ||
         !sd_builder_finish_line(&builder) ||
         !sd_dump_package(&builder, symbols, checker, 1) ||
         !sd_dump_imports(&builder, symbols, checker, 1)) {
@@ -46,14 +46,14 @@ char *semantic_dump_program_to_string(const SymbolTable *symbols,
             error_buffer[sizeof(error_buffer) - 1] = '\0';
         }
         if (!sd_builder_start_line(&builder, 1) ||
-            !sd_builder_appendf(&builder, "TypeCheckError: %s", error_buffer) ||
+            !calynda_text_appendf(&builder, "TypeCheckError: %s", error_buffer) ||
             !sd_builder_finish_line(&builder)) {
             free(builder.data);
             return NULL;
         }
     }
 
-    if (!sd_builder_start_line(&builder, 1) || !sd_builder_append(&builder, "Scopes:")) {
+    if (!sd_builder_start_line(&builder, 1) || !calynda_text_append(&builder, "Scopes:")) {
         free(builder.data);
         return NULL;
     }
@@ -64,7 +64,7 @@ char *semantic_dump_program_to_string(const SymbolTable *symbols,
 
     if (!symbols->root_scope) {
         if (!sd_builder_start_line(&builder, 2) ||
-            !sd_builder_append(&builder, "<none>") ||
+            !calynda_text_append(&builder, "<none>") ||
             !sd_builder_finish_line(&builder)) {
             free(builder.data);
             return NULL;

@@ -1,0 +1,7 @@
+// expect-stdout: true false
+import io.stdlib;
+start -> {
+    bool t = true;
+    stdlib.print(`${t} ${!t}`);
+    return 0;
+};

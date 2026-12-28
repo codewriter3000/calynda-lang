@@ -1,0 +1,18 @@
+// Memory operation names are only special when called.
+// expect-stdout: 12 5 9
+import io.stdlib;
+start -> {
+    int32 offset = 4;
+    int32 cleanup = offset * 2;
+    var a = Atomic.new(0);
+    a.store(5);
+    int64 seen = 0;
+    manual {
+        ptr<int64> p = malloc(16);
+        store(p, 9);
+        seen = deref(p);
+        free(p);
+    };
+    stdlib.print(`${offset + cleanup} ${a.load()} ${seen}`);
+    return 0;
+};

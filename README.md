@@ -10,7 +10,7 @@
 
 ---
 
-Calynda is a compiled functional systems programming language. The current 1.0.0-alpha.8 surface targets Linux on x86_64, AArch64, and RISC-V 64, and can also emit portable bytecode. The compiler is written in C and produces native executables directly from `.cal` source files. A small standard library ships alongside the toolchain.
+Calynda is a compiled functional systems programming language. It targets Linux on x86_64, AArch64, and RISC-V 64, and can also emit a text dump of portable bytecode. The compiler is written in C and produces native executables directly from `.cal` source files. There is no separate standard library: the `io.stdlib` module is built into the compiler and provides `print` and `input`.
 
 ## Repository Layout
 
@@ -33,7 +33,7 @@ The compiler lowers source through the following stages:
 Two backend paths are supported:
 
 - **Native**: emits x86_64, AArch64, or RISC-V 64 assembly and links a native executable
-- **Bytecode**: emits `portable-v1` bytecode text
+- **Bytecode**: prints a text dump of `portable-v1` bytecode. There is no bytecode runner and no binary file format.
 
 There is no interpreter path. AST or IR interpretation is not part of the design.
 
@@ -45,38 +45,53 @@ There is no interpreter path. AST or IR interpretation is not part of the design
 - Layout declarations for describing typed-pointer memory structures
 - Unsafe manual memory management via `manual { ... };` and `manual checked { ... };`
 - Typed pointers (`ptr<T>`) with `deref`, `store`, `offset`, and `addr` operations
+- Memory operations (`malloc`, `calloc`, `realloc`, `free`, `deref`, `store`, `offset`, `addr`, `cleanup`, `stackalloc`) are only allowed inside a `manual` block. Their names are not reserved words, so `int32 offset = 4;` is an ordinary binding.
 - Typed MMIO handles via `mmio<T>` and `mmio<T>.value` for volatile device access
 - Barrier and cache-maintenance builtins: `fence()`, `cacheclean(address)`, `cachefinal()`
-- Deferred cleanup via `cleanup(value, fn)`, which runs `fn(value)` when the enclosing manual scope exits — including on `return` and `throw` paths
+- Deferred cleanup via `cleanup(value, fn)`, which runs `fn(value)` when the enclosing manual scope exits, including on `return` and `throw` paths. The second argument must be a lambda.
 - Scope-local scratch storage via `stackalloc(size)`, reclaimed at manual-scope exit
 - `manual checked` keeps a growable runtime bounds registry for safer pointer tracking
 - Threading via `spawn`, `Thread`, `Future<T>`, and `Mutex`
 - `Thread.join()` / `Thread.cancel()` and `Future<T>.get()` / `Future<T>.cancel()`
-- `Atomic<T>` cells with `Atomic<T>.new(value)`, `.load()`, `.store(value)`, and `.exchange(value)` for first-class single-word runtime values
-- `thread_local` storage for cross-thread identity (not ordinary stack locals)
+- `Atomic<T>` cells with `Atomic.new(value)`, `.load()`, `.store(value)`, and `.exchange(value)` for single-word values
+- `thread_local` top-level bindings, which give every thread its own copy. The type must be a number, `bool` or `char`, the initial value must be a literal, and `thread_local` is not available in `boot` programs.
 - Inline assembly declarations via `asm()` plus statement-level `asm { ... };` blocks
-- Bare-metal entry point via `boot` for freestanding environments without weakening the bare-metal contract to Linux-only exit behavior
+- Bare-metal entry point via `boot` for freestanding programs (see [BARE_METAL_GUIDE.md](BARE_METAL_GUIDE.md))
 - Template literals with string interpolation
 - Explicitly typed, non-`final` bindings may omit their initializer and receive a concrete default value
 - Ternary expressions, member access, index access, and casts
 - CAR source archives for bundling `.cal` files
 - `throw` for error propagation
-- Untyped `var` parameters; type queried at runtime via `typeof`, `isint`, `isstring`, `isarray`, …
+- Untyped `var` parameters. An untyped value carries its run-time type, which `typeof`, `isint`, `isfloat`, `isbool`, `isstring`, `isarray` and `issametype` report. It must be cast before arithmetic or comparison: `int32(x) + 1`.
 - `|var` early-return parameters for non-local return values
-- `num` built-in generic numeric primitive type
-- `arr<?>` wildcard array type accepting any primitive-element array
+- `num` as a parameter or return type that accepts any integer type (not floats)
+- `arr<?>` as a parameter or storage type that accepts any array
+- Variadic parameters: `(int32... nums)` receives the remaining arguments as one `int32[]`
+- Top-level functions are values: they can be stored in a `var`, passed as arguments, and spawned
 - Lambdas capture enclosing locals by reference (writes are visible to the enclosing scope)
-- Bundled standard library (`conditional`, `loop`, `math`, `string_utils`, `structure/`)
+- `io.stdlib`, built into the compiler, with `print(value)` and `input()` / `input(prompt)`
 
 The standard entry point is `start(string[] args)`. Bare-metal programs use `boot` instead.
 
 For concurrency, `spawn` of a zero-argument `void` callable returns `Thread`; `spawn` of a zero-argument non-`void` callable returns `Future<T>`.
 
-For heterogeneous arrays, indexed reads produce `<external>` values, indexed writes are rejected, and equality on extracted values requires an explicit cast.
+For heterogeneous arrays, indexed reads produce untyped values, indexed writes are rejected, and an extracted value must be cast before it is compared or used in arithmetic.
+
+Some rules that are easy to trip over:
+
+- Integers keep their declared width and wrap: `int8(300)` is 44. Implicit narrowing is an error, so `int32 i = someInt64;` must be written `int32(someInt64)`. `.length` is an `int64`. Widening is implicit.
+- `float32` and `float64` work on all three targets. `%` on floats is an error.
+- `string + string` concatenates, and `==` on strings compares contents.
+- `typeof` of an array ends in `[]` (`"int32[]"`), of an `arr<?>` is `"arr<?>"`, and of a function is `"function"`.
+- Operands and arguments are evaluated left to right.
+- Assigning to a member (`value.count = 5`) is an error. The exception is `.value` on an `mmio<T>`.
+- An import must name `io.stdlib` or a package from an `--archive` dependency; an unknown module is an error.
+- `stdlib.print` takes one argument. Use a template literal to combine values.
+- Integer division or modulo by zero stops the program with `runtime: division by zero` and exit status 70.
 
 Layout field types are restricted to scalar primitive types.
 
-More detail is in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Installation
 
@@ -96,9 +111,11 @@ The installer builds Calynda and installs:
 
 - a `calynda` launcher in your bin directory
 - the real CLI binary under `lib/calynda/`
-- the hosted `calynda_runtime.a` archive beside that binary so generated executables can link correctly
-- the hosted `calynda_runtime_ms.a` archive used by the default mark-and-sweep GC backend
-- the freestanding `calynda_runtime_boot.a` archive used by `boot -> { ... };` programs
+- the runtime archives the compiler links programs against, beside that binary:
+  - `calynda_runtime_ms.a`, the hosted runtime with the default mark-and-sweep GC
+  - `calynda_runtime.a`, the hosted runtime with the legacy GC (`--gc legacy`)
+  - `calynda_runtime_boot.a`, the freestanding runtime used by `boot` programs
+  - the AArch64 and RISC-V 64 archives, when they have been built
 
 If your install bin directory is not on `PATH`, the installer prints the export line to add to your shell profile.
 
@@ -115,6 +132,8 @@ To build the CLI locally:
 ```sh
 make -C compiler calynda
 ```
+
+The default is an optimised release build. For an unoptimised build with debug info, use `make -C compiler DEBUG=1 calynda`.
 
 The resulting compiler binary is:
 
@@ -139,14 +158,16 @@ start(string[] args) -> {
 Build it:
 
 ```sh
-calynda build hello.cal
+calynda build hello.cal -o hello
 ```
 
 Run it:
 
 ```sh
-./build/hello world
+./hello world
 ```
+
+Without `-o`, the executable is written to `build/hello`; the `build` directory is created if needed.
 
 Or compile and run in one step:
 
@@ -165,7 +186,10 @@ calynda run [compiler options] <source> [args...]
 calynda pack <directory> [-o output.car]
 calynda asm [compiler options] <source>
 calynda bytecode <source.cal>
+calynda check [--json] [compiler options] <source|->
+calynda surface
 calynda help
+calynda version
 ```
 
 What they do:
@@ -175,9 +199,14 @@ What they do:
 - `run`: build a temporary native executable and execute it
 - `pack`: bundle a directory of `.cal` files into a `.car` archive
 - `asm`: emit native assembly to stdout from a `.cal` or `.car` input
-- `bytecode`: emit `portable-v1` bytecode text to stdout
+- `bytecode`: print a text dump of `portable-v1` bytecode to stdout (`.cal` input only; programs with `asm` functions are rejected)
+- `check`: report a program's errors and warnings without building it. `--json` prints the diagnostics and the top-level declarations as JSON, and `-` reads the program from standard input.
+- `surface`: print the language's keywords, types, aliases, builtins, memory operations, module members and targets as JSON, for tools
+- `help`, `version`: print the usage text or the version
 
-Compiler options for `build`, `run`, and `asm` include `--strict-race-check`, `--manual-bounds-check`, `--no-performance-warnings`, `--performance-advisories`, `--size-focus`, `--target`, `--archive`, `--archive-path`, `--gc marksweep|legacy`, and `--gc-plugin path.a`.
+Compiler options for `build`, `run`, `asm` and `check` include `--strict-race-check`, `--manual-bounds-check`, `--no-performance-warnings`, `--performance-advisories`, `--size-focus`, `--debug`, `--target`, `--archive`, `--archive-path`, `--gc marksweep|legacy`, and `--gc-plugin path.a`.
+
+Executables are stripped and linked with unused runtime code removed, so a minimal program is about 15 KB. Pass `--debug` to keep symbols. `boot` images are always linked unmodified.
 
 Hosted builds default to the mark-and-sweep runtime archive. Pass `--gc legacy` to keep the append-only legacy runtime, or `--gc-plugin path.a` to link a custom GC backend archive.
 
@@ -190,21 +219,21 @@ The grammar lives in [compiler/calynda.ebnf](compiler/calynda.ebnf).
 - **Native**: AST → HIR → MIR → LIR → CodegenPlan → MachineProgram → assembly → linked executable
 - **Bytecode**: AST → HIR → MIR → BytecodeProgram `portable-v1`
 
-The backend direction is described in [backend_strategy.md](backend_strategy.md), and the bytecode format is described in [bytecode_isa.md](bytecode_isa.md).
+The bytecode dump is described in [bytecode_isa.md](bytecode_isa.md).
 
 ## Development
 
 Run the full test suite:
 
 ```sh
-./compiler/run_tests.sh
-```
-
-Or via the root Makefile:
-
-```sh
 make test
 ```
+
+This is the same as `make -C compiler test`. It runs the unit-test binaries, the end-to-end programs under `compiler/tests/e2e`, the tool checks in `compiler/tests/tools/check_surface.sh`, a size budget, and a check of the boot runtime's exports.
+
+`./compiler/run_tests.sh` does a clean build first, builds the AArch64 and RISC-V 64 runtimes when the cross compilers are installed, and then runs the same tests. The cross targets are executed under `qemu-user` when it is installed; otherwise their assembly is only assembled.
+
+The version number is defined once, in the top-level [`VERSION`](VERSION) file. The compiler, both `package.json` files and the release workflow read it.
 
 Useful compiler build targets:
 
@@ -221,7 +250,7 @@ The local VS Code syntax extension lives under [vscode-calynda/README.md](vscode
 
 ## MCP Server
 
-An [MCP (Model Context Protocol)](mcp-server/README.md) server is included that enables AI assistants to deeply understand and work with Calynda. It tracks the alpha.8 language/help surface and provides code analysis, type validation, syntax explanation, diagnostic explanations, code completion, examples, and formatting tools.
+An [MCP (Model Context Protocol)](mcp-server/README.md) server is included for AI assistants. Its analysis and type-validation tools run `calynda check --json`, so they report what the compiler reports, and it also provides syntax and diagnostic explanations, completion, examples, and formatting. It needs a built `calynda` binary.
 
 See [mcp-server/README.md](mcp-server/README.md) for installation and configuration instructions.
 
@@ -231,9 +260,11 @@ See [mcp-server/README.md](mcp-server/README.md) for installation and configurat
 - Final native linking currently uses `gcc`.
 - `Atomic<T>` is currently limited to first-class single-word runtime values.
 - Forced cancellation uses pthread cancellation semantics; `Thread.cancel()` / `Future<T>.cancel()` do not yet guarantee Calynda-level cleanup execution for `manual` or `manual checked` scopes.
-- `thread_local` is currently limited to storage with cross-thread identity, not arbitrary stack locals.
+- `thread_local` applies to top-level bindings only, not to locals.
+- There are no function types. A function returned from another function, or read back out of a typed array, can only be called through an untyped (`var`) value.
+- `print` and `input` are direct calls and cannot be stored in a variable or passed as a value.
 - The runtime surface is deliberately small and only covers the helpers the compiler lowers to today.
-- The bytecode backend emits a portable compiled form, but this repository does not yet ship a bytecode runner.
+- The bytecode backend prints a text dump only. There is no bytecode runner and no binary bytecode format.
 
 ## License
 

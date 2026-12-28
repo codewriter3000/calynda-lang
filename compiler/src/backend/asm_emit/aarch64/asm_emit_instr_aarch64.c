@@ -23,17 +23,19 @@ bool ae_emit_machine_instruction_aarch64(AsmEmitContext *context,
                                          size_t unit_index,
                                          size_t block_index,
                                          size_t instruction_index,
-                                         const char *instruction_text) {
-    char *space;
-    char *mnemonic = NULL;
-    char *operand_text = NULL;
-    char *left_text = NULL;
-    char *right_text = NULL;
-    char *third_text = NULL;
+                                         const MachineInstruction *instruction) {
+    const char *instruction_text = instruction->text;
+    MachineOpcode opcode = instruction->opcode;
+    const char *mnemonic = machine_opcode_name(opcode);
+    const MachineOperand *operands = instruction->operands;
+    size_t operand_count = instruction->operand_count;
     AsmOperand left, right, third;
     bool ok = false;
     size_t frame_size;
 
+    if (!ae_check_opcode_role("aarch64", ae_aarch64_opcode_role(opcode), instruction)) {
+        return false;
+    }
     (void)unit_index;
     (void)block_index;
     (void)instruction_index;
@@ -62,189 +64,172 @@ bool ae_emit_machine_instruction_aarch64(AsmEmitContext *context,
      * Caller-saved register preserve: push xN → str xN, [x29, #-offset]
      * (same as x86_64 converts push r10/r11 to frame-relative stores)
      */
-    if (ae_starts_with(instruction_text, "push ")) {
-        const char *reg = instruction_text + 5;
-        int pi = ae_arm64_preserve_index(reg);
+    if (ae_starts_with(instruction_text, "fp.")) {
+        AeFloatOp float_op;
+        int float_register;
+        const char *float_operand_text;
+        bool float_ok;
 
-        if (pi >= 0) {
-            return ae_emit_line(out, "    str %s, [x29, #-%zu]\n",
-                                reg,
-                                ae_call_preserve_offset(layout, unit, (size_t)pi));
+        if (!ae_parse_float_instruction(instruction_text, &float_op, &float_register,
+                                        &float_operand_text)) {
+            return false;
         }
-        return true;
+        if (float_operand_text &&
+            !ae_translate_machine_operand(context, unit, layout, &instruction->operands[0],
+                                          float_op == AE_FP_STORE || float_op >= AE_FP_EQ,
+                                          &left)) {
+            return false;
+        }
+        float_ok = ae_emit_float_instruction_aarch64(out, float_op, float_register,
+                                                float_operand_text ? &left : NULL);
+        ae_free_operand(&left);
+        return float_ok;
     }
-    if (ae_starts_with(instruction_text, "pop ")) {
-        const char *reg = instruction_text + 4;
+
+    /* Caller-saved registers are kept in the frame around a call. */
+    if ((opcode == MACHINE_OP_PUSH || opcode == MACHINE_OP_POP) &&
+        operand_count == 1 && operands[0].kind == MACHINE_OPERAND_REGISTER) {
+        const char *reg = operands[0].text;
         int pi = ae_arm64_preserve_index(reg);
 
         if (pi >= 0) {
-            return ae_emit_line(out, "    ldr %s, [x29, #-%zu]\n",
-                                reg,
-                                ae_call_preserve_offset(layout, unit, (size_t)pi));
+            return ae_arm64_emit_frame_mem(out, opcode == MACHINE_OP_PUSH ? "str" : "ldr", reg,
+                                           ae_call_preserve_offset(layout, unit, (size_t)pi));
         }
         return true;
     }
 
     /* ret → full epilogue */
-    if (strcmp(instruction_text, "ret") == 0) {
-        if (frame_size > 0 && !ae_emit_line(out, "    add sp, sp, #%zu\n", frame_size)) {
+    if (opcode == MACHINE_OP_RET) {
+        if (!ae_arm64_emit_adjust_sp(out, "add", frame_size)) {
             return false;
         }
         return ae_emit_line(out, "    ldp x29, x30, [sp], #16\n") &&
                ae_emit_line(out, "    ret\n");
     }
 
-    /* Parse mnemonic + operands */
-    space = strchr(instruction_text, ' ');
-    if (!space) {
-        return false;
-    }
-    mnemonic = ae_copy_text_n(instruction_text, (size_t)(space - instruction_text));
-    operand_text = ae_trim_copy(space + 1);
-    if (!mnemonic || !operand_text) {
-        free(mnemonic);
-        free(operand_text);
-        return false;
+    if (operand_count == 0) {
+        goto fail;
     }
 
     /* Branch / call instructions (single label operand) */
-    if (strcmp(mnemonic, "bl") == 0 || strcmp(mnemonic, "b") == 0 ||
-        strcmp(mnemonic, "b.ne") == 0) {
-        if (!ae_translate_operand_aarch64(context, unit, layout,
-                                          operand_text, false, &left)) {
+    if (opcode == MACHINE_OP_BL || opcode == MACHINE_OP_B ||
+        opcode == MACHINE_OP_B_NE) {
+        if (!ae_translate_machine_operand(context, unit, layout, &operands[0], false, &left)) {
             goto fail;
         }
         ok = ae_emit_line(out, "    %s %s\n", mnemonic, left.text);
         goto cleanup;
     }
 
-    /* No comma → single-operand instruction (rare on ARM64) */
-    if (!strchr(operand_text, ',')) {
+    {
+        bool extend_signed = false;
+        int extend_bits = 0;
+
+        if (ae_parse_extend_mnemonic(mnemonic, &extend_signed, &extend_bits)) {
+            if (!ae_translate_machine_operand(context, unit, layout, &operands[0],
+                                              false, &left)) {
+                goto fail;
+            }
+            if (left.kind != ASM_OPERAND_REGISTER) {
+                ae_set_error("the aarch64 backend can only wrap an integer held in a register (in '%s')",
+                             instruction_text);
+                goto fail;
+            }
+            ok = ae_emit_line(out, "    %s %s, %s, #0, #%d\n",
+                              extend_signed ? "sbfx" : "ubfx",
+                              left.text, left.text, extend_bits);
+            goto cleanup;
+        }
+    }
+
+    if (opcode == MACHINE_OP_DIVCHECK) {
+        if (!ae_translate_machine_operand(context, unit, layout, &operands[0], false, &left)) {
+            goto fail;
+        }
+        ok = ae_arm64_emit_divcheck(out, &left, context->next_label_id++);
+        goto cleanup;
+    }
+
+    /* Single-operand instruction (rare on ARM64) */
+    if (operand_count == 1) {
+        ae_set_error("the aarch64 backend has no encoding for instruction '%s'", instruction_text);
         goto fail;
     }
 
-    /* Split operands at commas */
-    {
-        char *first_comma = strchr(operand_text, ',');
-        char *rest;
+    /* cset Xd, cc: the second field is a condition code, not a value. */
+    if (opcode == MACHINE_OP_CSET && operand_count == 2) {
+        const char *condition = operands[1].text;
 
-        left_text = ae_copy_text_n(operand_text, (size_t)(first_comma - operand_text));
-        rest = ae_trim_copy(first_comma + 1);
-        if (!left_text || !rest) {
-            free(rest);
+        if (!ae_translate_machine_operand(context, unit, layout, &operands[0], true, &left)) {
             goto fail;
         }
-
-        {
-            char *second_comma = strchr(rest, ',');
-
-            if (second_comma) {
-                right_text = ae_copy_text_n(rest, (size_t)(second_comma - rest));
-                third_text = ae_trim_copy(second_comma + 1);
-            } else {
-                right_text = ae_copy_text(rest);
-                third_text = NULL;
-            }
+        if (left.kind == ASM_OPERAND_REGISTER) {
+            ok = ae_emit_line(out, "    cset %s, %s\n", left.text, condition);
+        } else if (left.kind == ASM_OPERAND_MEMORY) {
+            ok = ae_emit_line(out, "    cset x16, %s\n", condition) &&
+                 ae_arm64_emit_mem(out, "str", "x16", left.text);
+        } else {
+            ae_set_error("the aarch64 backend cannot store a comparison result (in '%s')",
+                         instruction_text);
         }
-        free(rest);
-    }
-
-    /* Trim whitespace */
-    {
-        char *tmp;
-
-        tmp = ae_trim_copy(left_text);
-        free(left_text);
-        left_text = tmp;
-        tmp = ae_trim_copy(right_text);
-        free(right_text);
-        right_text = tmp;
-        if (third_text) {
-            tmp = ae_trim_copy(third_text);
-            free(third_text);
-            third_text = tmp;
-        }
+        goto cleanup;
     }
 
     /* Translate first two operands */
-    if (!ae_translate_operand_aarch64(context, unit, layout,
-                                      left_text, true, &left) ||
-        !ae_translate_operand_aarch64(context, unit, layout,
-                                      right_text, false, &right)) {
+    if (!ae_translate_machine_operand(context, unit, layout, &operands[0], true, &left) ||
+        !ae_translate_machine_operand(context, unit, layout, &operands[1], false, &right)) {
         goto fail;
     }
 
     /* ---- Two-operand instructions ---- */
-    if (!third_text) {
+    if (operand_count == 2) {
         ok = ae_arm64_emit_two_op(out, mnemonic, &left, &right,
                                   context, unit, layout);
         goto cleanup;
     }
 
     /* Translate third operand */
-    if (!ae_translate_operand_aarch64(context, unit, layout,
-                                      third_text, false, &third)) {
+    if (!ae_translate_machine_operand(context, unit, layout, &operands[2], false, &third)) {
         goto fail;
     }
 
-    /* ---- Three-operand ALU instructions ---- */
-    if (strcmp(mnemonic, "add") == 0 || strcmp(mnemonic, "sub") == 0 ||
-        strcmp(mnemonic, "mul") == 0 || strcmp(mnemonic, "and") == 0 ||
-        strcmp(mnemonic, "orr") == 0 || strcmp(mnemonic, "eor") == 0 ||
-        strcmp(mnemonic, "lsl") == 0 || strcmp(mnemonic, "lsr") == 0 ||
-        strcmp(mnemonic, "asr") == 0 || strcmp(mnemonic, "udiv") == 0 ||
-        strcmp(mnemonic, "sdiv") == 0) {
-        ok = ae_arm64_emit_alu3(out, mnemonic, &left, &right, &third);
-        goto cleanup;
-    }
+    /* msub Rd, Rm, Rn, Ra: four operands */
+    if (opcode == MACHINE_OP_MSUB) {
+        AsmOperand fourth;
 
-    /* msub Rd, Rm, Rn, Ra — four operands (third_text contains "Rn, Ra") */
-    if (strcmp(mnemonic, "msub") == 0) {
-        char *comma = strchr(third_text, ',');
-
-        if (comma) {
-            AsmOperand op3, op4;
-            char *t3 = ae_copy_text_n(third_text, (size_t)(comma - third_text));
-            char *t4 = ae_trim_copy(comma + 1);
-
-            memset(&op3, 0, sizeof(op3));
-            memset(&op4, 0, sizeof(op4));
-
-            if (t3 && t4) {
-                char *t3_trimmed = ae_trim_copy(t3);
-
-                free(t3);
-                t3 = t3_trimmed;
-            }
-            if (t3 && t4 &&
-                ae_translate_operand_aarch64(context, unit, layout, t3, false, &op3) &&
-                ae_translate_operand_aarch64(context, unit, layout, t4, false, &op4)) {
-                ok = ae_emit_line(out, "    msub %s, %s, %s, %s\n",
-                                  left.text, right.text, op3.text, op4.text);
-            }
-            ae_free_operand(&op3);
-            ae_free_operand(&op4);
-            free(t3);
-            free(t4);
+        memset(&fourth, 0, sizeof(fourth));
+        ok = operand_count == 4 &&
+             ae_translate_machine_operand(context, unit, layout, &operands[3], false, &fourth) &&
+             ae_arm64_emit_msub(out, &left, &right, &third, &fourth);
+        ae_free_operand(&fourth);
+        if (!ok) {
+            goto fail;
         }
         goto cleanup;
     }
 
-    /* Fallback: emit as-is */
-    ok = ae_emit_line(out, "    %s %s, %s, %s\n",
-                      mnemonic, left.text, right.text, third.text);
-    goto cleanup;
+    /* ---- Three-operand ALU instructions ---- */
+    if (operand_count == 3 &&
+        (opcode == MACHINE_OP_ADD || opcode == MACHINE_OP_SUB ||
+         opcode == MACHINE_OP_MUL || opcode == MACHINE_OP_AND ||
+         opcode == MACHINE_OP_ORR || opcode == MACHINE_OP_EOR ||
+         opcode == MACHINE_OP_LSL || opcode == MACHINE_OP_LSR ||
+         opcode == MACHINE_OP_ASR || opcode == MACHINE_OP_UDIV ||
+         opcode == MACHINE_OP_SDIV)) {
+        ok = ae_arm64_emit_alu3(out, mnemonic, &left, &right, &third);
+        goto cleanup;
+    }
+
+    ae_set_error("the aarch64 backend has no encoding for instruction '%s'", instruction_text);
+    goto fail;
 
 fail:
+    ae_set_error("the aarch64 backend could not encode instruction '%s'", instruction_text);
     ok = false;
 cleanup:
     ae_free_operand(&left);
     ae_free_operand(&right);
     ae_free_operand(&third);
-    free(mnemonic);
-    free(operand_text);
-    free(left_text);
-    free(right_text);
-    free(third_text);
     return ok;
 }

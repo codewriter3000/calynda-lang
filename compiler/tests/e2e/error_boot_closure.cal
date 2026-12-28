@@ -1,0 +1,7 @@
+// expect-error: boot code uses closures
+// targets: x86_64
+boot -> {
+    int32 base = 2;
+    var add = (int32 x) -> x + base;
+    return add(1);
+};

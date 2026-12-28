@@ -93,11 +93,15 @@ struct MirInstruction {
             AstBinaryOperator operator;
             MirValue          left;
             MirValue          right;
+            /* Static type of the result. The backend wraps the value to
+             * this type's width (int8 arithmetic stays an int8). */
+            CheckedType       result_type;
         } binary;
         struct {
             size_t           dest_temp;
             AstUnaryOperator operator;
             MirValue         operand;
+            CheckedType      result_type;
         } unary;
         struct {
             size_t    dest_temp;
@@ -131,6 +135,8 @@ struct MirInstruction {
             size_t    dest_temp;
             MirValue *elements;
             size_t    element_count;
+            /* Static type of one element; the array object records it. */
+            CheckedType element_type;
         } array_literal;
         struct {
             size_t           dest_temp;

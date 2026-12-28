@@ -16,7 +16,7 @@ static bool tr_validate_layout_decl(TypeResolver *resolver,
             tr_set_error_at(resolver,
                             layout_decl->name_span,
                             NULL,
-                            "Layout '%s' field '%s' must use a scalar primitive type in 0.4.0.",
+                            "Layout '%s' field '%s' must use a scalar primitive type.",
                             layout_decl->name ? layout_decl->name : "?",
                             field->name ? field->name : "?");
             return false;
@@ -265,4 +265,20 @@ bool resolved_type_to_string(ResolvedType type, char *buffer, size_t buffer_size
         }
         return tr_append_array_extents_to_string(type, buffer, buffer_size, &written);
 
-#include "type_resolution_p2.inc"
+    case RESOLVED_TYPE_NAMED:
+        written = snprintf(buffer, buffer_size, "%s", type.name ? type.name : "?");
+        if (written < 0 || (size_t)written >= buffer_size) {
+            return false;
+        }
+        if (type.generic_arg_count > 0) {
+            written += snprintf(buffer + written, buffer_size - (size_t)written,
+                                "<...%zu>", type.generic_arg_count);
+            if (written < 0 || (size_t)written >= buffer_size) {
+                return false;
+            }
+        }
+        return tr_append_array_extents_to_string(type, buffer, buffer_size, &written);
+    }
+
+    return false;
+}

@@ -59,6 +59,8 @@ static void hr_lower_memory_pointer_metadata(HirBuildContext *context,
     if (first_argument_info->has_first_generic_arg) {
         hir_expression->as.memory_op.element_size =
             hr_checked_type_byte_size(context, first_argument_info->first_generic_arg_type);
+        hir_expression->as.memory_op.element_type = first_argument_info->first_generic_arg_type;
+        hir_expression->as.memory_op.has_element_type = true;
     }
 
     if (first_argument_type.name != NULL &&

@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "diagnostic.h"
 
 typedef enum {
     RESOLVED_TYPE_INVALID = 0,
@@ -37,12 +38,7 @@ typedef struct {
     ResolvedType         target_type;
 } ResolvedCastTypeEntry;
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} TypeResolutionError;
+typedef CalyndaDiagnostic TypeResolutionError;
 
 typedef struct {
     const char               *name;

@@ -6,7 +6,7 @@ export function getExamplesResource(): string {
     lines.push(`## ${ex.name}`);
     lines.push(ex.description);
     lines.push(`Tags: ${ex.tags.join(', ')}`);
-    lines.push('```cal');
+    lines.push('```' + (ex.language ?? 'cal'));
     lines.push(ex.code);
     lines.push('```\n');
   }

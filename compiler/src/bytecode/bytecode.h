@@ -2,6 +2,7 @@
 #define CALYNDA_BYTECODE_H
 
 #include "bytecode_instr_types.h"
+#include "diagnostic.h"
 
 typedef enum {
     BYTECODE_TERM_NONE = 0,
@@ -59,12 +60,7 @@ struct BytecodeUnit {
     size_t             block_count;
 };
 
-typedef struct {
-    AstSourceSpan primary_span;
-    AstSourceSpan related_span;
-    bool          has_related_span;
-    char          message[256];
-} BytecodeBuildError;
+typedef CalyndaDiagnostic BytecodeBuildError;
 
 typedef struct {
     BytecodeTargetKind target;

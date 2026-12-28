@@ -11,7 +11,7 @@ AsmUnitSymbol *ae_ensure_unit_symbol(AsmEmitContext *context, const char *name) 
             return &context->unit_symbols[i];
         }
     }
-    if (!ae_reserve_items((void **)&context->unit_symbols,
+    if (!calynda_reserve_items((void **)&context->unit_symbols,
                        &context->unit_symbol_capacity,
                        context->unit_symbol_count + 1,
                        sizeof(*context->unit_symbols))) {
@@ -44,7 +44,7 @@ AsmGlobalSymbol *ae_ensure_global_symbol(AsmEmitContext *context,
             return &context->global_symbols[i];
         }
     }
-    if (!ae_reserve_items((void **)&context->global_symbols,
+    if (!calynda_reserve_items((void **)&context->global_symbols,
                        &context->global_symbol_capacity,
                        context->global_symbol_count + 1,
                        sizeof(*context->global_symbols))) {
@@ -57,6 +57,18 @@ AsmGlobalSymbol *ae_ensure_global_symbol(AsmEmitContext *context,
     context->global_symbols[context->global_symbol_count].name = ae_copy_text(name);
     context->global_symbols[context->global_symbol_count].symbol = ae_copy_format("calynda_global_%s", sanitized);
     context->global_symbols[context->global_symbol_count].has_store = has_store;
+    context->global_symbols[context->global_symbol_count].is_thread_local = false;
+    context->global_symbols[context->global_symbol_count].initial_bits = 0;
+    if (context->program) {
+        for (i = 0; i < context->program->thread_local_count; i++) {
+            if (strcmp(context->program->thread_locals[i].global_name, name) == 0) {
+                context->global_symbols[context->global_symbol_count].is_thread_local = true;
+                context->global_symbols[context->global_symbol_count].initial_bits =
+                    context->program->thread_locals[i].initial_bits;
+                break;
+            }
+        }
+    }
     free(sanitized);
     if (!context->global_symbols[context->global_symbol_count].name ||
         !context->global_symbols[context->global_symbol_count].symbol) {
@@ -125,7 +137,7 @@ AsmByteLiteral *ae_ensure_byte_literal(AsmEmitContext *context,
             return &context->byte_literals[i];
         }
     }
-    if (!ae_reserve_items((void **)&context->byte_literals,
+    if (!calynda_reserve_items((void **)&context->byte_literals,
                        &context->byte_literal_capacity,
                        context->byte_literal_count + 1,
                        sizeof(*context->byte_literals))) {
@@ -153,7 +165,7 @@ AsmStringObjectLiteral *ae_ensure_string_literal(AsmEmitContext *context,
             return &context->string_literals[i];
         }
     }
-    if (!ae_reserve_items((void **)&context->string_literals,
+    if (!calynda_reserve_items((void **)&context->string_literals,
                        &context->string_literal_capacity,
                        context->string_literal_count + 1,
                        sizeof(*context->string_literals))) {
@@ -261,4 +273,36 @@ size_t ae_call_preserve_offset(const AsmUnitLayout *layout,
                                    size_t preserve_index) {
     return (layout->saved_reg_words + unit->frame_slot_count + unit->spill_slot_count +
             unit->helper_slot_count + preserve_index + 1) * 8;
+}
+
+/*
+ * Emits a closure's signature immediately before its entry label (see
+ * CALYNDA_RT_SIGNATURE_MAGIC in runtime.h). __calynda_rt_call_dynamic reads
+ * it to convert arguments and the result of a call through an untyped value.
+ * The caller emits the entry label straight after this.
+ */
+bool ae_emit_closure_signature(FILE *out, const MachineUnit *unit) {
+    unsigned long long head;
+    size_t i;
+
+    if (!out || !unit) {
+        return false;
+    }
+    if (!ae_emit_line(out, "    .balign 8\n")) {
+        return false;
+    }
+    for (i = unit->parameter_count; i > 0; i--) {
+        long long tag = unit->parameter_types
+            ? ae_runtime_type_tag_value(runtime_abi_value_type_name(unit->parameter_types[i - 1]))
+            : CALYNDA_RT_TYPE_EXTERNAL;
+
+        if (!ae_emit_line(out, "    .quad %lld\n", tag)) {
+            return false;
+        }
+    }
+    head = ((unsigned long long)CALYNDA_RT_SIGNATURE_MAGIC << 32) |
+           (((unsigned long long)unit->parameter_count & 0xFFFFull) << 8) |
+           ((unsigned long long)ae_runtime_type_tag_value(
+                runtime_abi_value_type_name(unit->return_type)) & 0xFFull);
+    return ae_emit_line(out, "    .quad %llu\n", head);
 }

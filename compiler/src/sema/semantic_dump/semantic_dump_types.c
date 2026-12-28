@@ -6,59 +6,59 @@ bool sd_append_ast_type(SemanticDumpBuilder *builder,
     size_t i;
 
     if (is_inferred) {
-        return sd_builder_append(builder, "var");
+        return calynda_text_append(builder, "var");
     }
 
     if (!type) {
-        return sd_builder_append(builder, "<none>");
+        return calynda_text_append(builder, "<none>");
     }
 
     switch (type->kind) {
     case AST_TYPE_VOID:
-        if (!sd_builder_append(builder, "void")) {
+        if (!calynda_text_append(builder, "void")) {
             return false;
         }
         break;
     case AST_TYPE_THREAD:
-        if (!sd_builder_append(builder, "Thread")) {
+        if (!calynda_text_append(builder, "Thread")) {
             return false;
         }
         break;
     case AST_TYPE_MUTEX:
-        if (!sd_builder_append(builder, "Mutex")) {
+        if (!calynda_text_append(builder, "Mutex")) {
             return false;
         }
         break;
     case AST_TYPE_FUTURE:
-        if (!sd_builder_append(builder, "Future")) {
+        if (!calynda_text_append(builder, "Future")) {
             return false;
         }
         break;
     case AST_TYPE_ATOMIC:
-        if (!sd_builder_append(builder, "Atomic")) {
+        if (!calynda_text_append(builder, "Atomic")) {
             return false;
         }
         break;
     case AST_TYPE_PRIMITIVE:
-        if (!sd_builder_append(builder, sd_primitive_type_name(type->primitive))) {
+        if (!calynda_text_append(builder, sd_primitive_type_name(type->primitive))) {
             return false;
         }
         break;
     case AST_TYPE_ARR:
     case AST_TYPE_PTR:
-        if (!sd_builder_append(builder, type->kind == AST_TYPE_PTR ? "ptr" : "arr")) {
+        if (!calynda_text_append(builder, type->kind == AST_TYPE_PTR ? "ptr" : "arr")) {
             return false;
         }
         if (type->generic_args.count > 0) {
-            if (!sd_builder_append(builder, "<")) {
+            if (!calynda_text_append(builder, "<")) {
                 return false;
             }
             for (i = 0; i < type->generic_args.count; i++) {
-                if (i > 0 && !sd_builder_append(builder, ", ")) {
+                if (i > 0 && !calynda_text_append(builder, ", ")) {
                     return false;
                 }
                 if (type->generic_args.items[i].kind == AST_GENERIC_ARG_WILDCARD) {
-                    if (!sd_builder_append(builder, "?")) {
+                    if (!calynda_text_append(builder, "?")) {
                         return false;
                     }
                 } else if (type->generic_args.items[i].type) {
@@ -67,13 +67,13 @@ bool sd_append_ast_type(SemanticDumpBuilder *builder,
                     }
                 }
             }
-            if (!sd_builder_append(builder, ">")) {
+            if (!calynda_text_append(builder, ">")) {
                 return false;
             }
         }
         break;
     case AST_TYPE_NAMED:
-        if (!sd_builder_append(builder, type->name ? type->name : "?")) {
+        if (!calynda_text_append(builder, type->name ? type->name : "?")) {
             return false;
         }
         break;
@@ -81,10 +81,10 @@ bool sd_append_ast_type(SemanticDumpBuilder *builder,
 
     for (i = 0; i < type->dimension_count; i++) {
         if (type->dimensions[i].has_size && type->dimensions[i].size_literal) {
-            if (!sd_builder_appendf(builder, "[%s]", type->dimensions[i].size_literal)) {
+            if (!calynda_text_appendf(builder, "[%s]", type->dimensions[i].size_literal)) {
                 return false;
             }
-        } else if (!sd_builder_append(builder, "[]")) {
+        } else if (!calynda_text_append(builder, "[]")) {
             return false;
         }
     }
@@ -97,50 +97,50 @@ bool sd_append_checked_type(SemanticDumpBuilder *builder, CheckedType type) {
 
     switch (type.kind) {
     case CHECKED_TYPE_INVALID:
-        return sd_builder_append(builder, "<invalid>");
+        return calynda_text_append(builder, "<invalid>");
     case CHECKED_TYPE_VOID:
-        return sd_builder_append(builder, "void");
+        return calynda_text_append(builder, "void");
     case CHECKED_TYPE_NULL:
-        return sd_builder_append(builder, "null");
+        return calynda_text_append(builder, "null");
     case CHECKED_TYPE_EXTERNAL:
-        return sd_builder_append(builder, "<external>");
+        return calynda_text_append(builder, "<external>");
     case CHECKED_TYPE_VALUE:
-        if (!sd_builder_append(builder, sd_primitive_type_name(type.primitive))) {
+        if (!calynda_text_append(builder, sd_primitive_type_name(type.primitive))) {
             return false;
         }
         for (i = 0; i < type.array_depth; i++) {
-            if (!sd_builder_append(builder, "[]")) {
+            if (!calynda_text_append(builder, "[]")) {
                 return false;
             }
         }
         return true;
     case CHECKED_TYPE_NAMED:
-        if (!sd_builder_append(builder, type.name ? type.name : "?")) {
+        if (!calynda_text_append(builder, type.name ? type.name : "?")) {
             return false;
         }
         if (type.generic_arg_count > 0) {
             if (type.name && strcmp(type.name, "arr") == 0 && type.generic_arg_count == 1) {
-                if (!sd_builder_append(builder, "<?>")) {
+                if (!calynda_text_append(builder, "<?>")) {
                     return false;
                 }
             } else {
-                if (!sd_builder_appendf(builder, "<...%zu>", type.generic_arg_count)) {
+                if (!calynda_text_appendf(builder, "<...%zu>", type.generic_arg_count)) {
                     return false;
                 }
             }
         }
         for (i = 0; i < type.array_depth; i++) {
-            if (!sd_builder_append(builder, "[]")) {
+            if (!calynda_text_append(builder, "[]")) {
                 return false;
             }
         }
         return true;
     case CHECKED_TYPE_TYPE_PARAM:
-        return sd_builder_append(builder, type.name ? type.name : "?");
+        return calynda_text_append(builder, type.name ? type.name : "?");
     case CHECKED_TYPE_FUNCTION: {
         char func_buf[32];
         snprintf(func_buf, sizeof(func_buf), "<function(%zu)>", type.generic_arg_count);
-        return sd_builder_append(builder, func_buf);
+        return calynda_text_append(builder, func_buf);
     }
     }
 
@@ -153,7 +153,7 @@ bool sd_append_effective_symbol_type(SemanticDumpBuilder *builder,
     const TypeCheckInfo *info;
 
     if (!symbol) {
-        return sd_builder_append(builder, "<unknown>");
+        return calynda_text_append(builder, "<unknown>");
     }
 
     info = checker ? type_checker_get_symbol_info(checker, symbol) : NULL;
@@ -162,14 +162,14 @@ bool sd_append_effective_symbol_type(SemanticDumpBuilder *builder,
     }
 
     if (symbol->kind == SYMBOL_KIND_PACKAGE || symbol->kind == SYMBOL_KIND_IMPORT) {
-        return sd_builder_append(builder, "<external>");
+        return calynda_text_append(builder, "<external>");
     }
 
     if (!symbol->is_inferred_type && symbol->declared_type) {
         return sd_append_ast_type(builder, symbol->declared_type, false);
     }
 
-    return sd_builder_append(builder, "<untyped>");
+    return calynda_text_append(builder, "<untyped>");
 }
 
 bool sd_append_callable_signature(SemanticDumpBuilder *builder,
@@ -180,31 +180,31 @@ bool sd_append_callable_signature(SemanticDumpBuilder *builder,
         return true;
     }
 
-    if (!sd_builder_append(builder, " callable=(")) {
+    if (!calynda_text_append(builder, " callable=(")) {
         return false;
     }
 
     if (!info->parameters) {
-        if (!sd_builder_append(builder, "...")) {
+        if (!calynda_text_append(builder, "...")) {
             return false;
         }
     } else {
         for (i = 0; i < info->parameters->count; i++) {
-            if (i > 0 && !sd_builder_append(builder, ", ")) {
+            if (i > 0 && !calynda_text_append(builder, ", ")) {
                 return false;
             }
             if (!sd_append_ast_type(builder, &info->parameters->items[i].type, false)) {
                 return false;
             }
             if (info->parameters->items[i].is_varargs) {
-                if (!sd_builder_append(builder, "...")) {
+                if (!calynda_text_append(builder, "...")) {
                     return false;
                 }
             }
         }
     }
 
-    if (!sd_builder_append(builder, ") -> ")) {
+    if (!calynda_text_append(builder, ") -> ")) {
         return false;
     }
 
@@ -217,22 +217,22 @@ bool sd_append_symbol_reference(SemanticDumpBuilder *builder,
     const TypeCheckInfo *info;
 
     if (!symbol) {
-        return sd_builder_append(builder, "<unknown>");
+        return calynda_text_append(builder, "<unknown>");
     }
 
-    if (!sd_builder_append(builder, symbol_kind_name(symbol->kind))) {
+    if (!calynda_text_append(builder, symbol_kind_name(symbol->kind))) {
         return false;
     }
 
-    if (symbol->name && !sd_builder_appendf(builder, " %s", symbol->name)) {
+    if (symbol->name && !calynda_text_appendf(builder, " %s", symbol->name)) {
         return false;
     }
 
-    if (symbol->qualified_name && !sd_builder_appendf(builder, " qualified=%s", symbol->qualified_name)) {
+    if (symbol->qualified_name && !calynda_text_appendf(builder, " qualified=%s", symbol->qualified_name)) {
         return false;
     }
 
-    if (!sd_builder_append(builder, " type=")) {
+    if (!calynda_text_append(builder, " type=")) {
         return false;
     }
     if (!sd_append_effective_symbol_type(builder, symbol, checker)) {

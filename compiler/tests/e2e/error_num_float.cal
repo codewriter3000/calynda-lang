@@ -1,0 +1,10 @@
+// num is an integer type: a float cannot pass through it.
+// expect-error: expects num but got float64
+import io.stdlib;
+num add = (num a, num b) -> a + b;
+start -> {
+    stdlib.print(`${add(1, 2)}`);
+    float64 r = add(1.5, 2.5);
+    stdlib.print(`${r}`);
+    return 0;
+};

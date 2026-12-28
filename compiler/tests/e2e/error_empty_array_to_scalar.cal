@@ -1,0 +1,5 @@
+// expect-error: Cannot assign expression
+start -> {
+    int32 x = [];
+    return x;
+};

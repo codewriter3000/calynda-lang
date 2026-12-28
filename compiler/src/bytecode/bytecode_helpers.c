@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "builtins.h"
 
 bool bc_source_span_is_valid(AstSourceSpan span) {
     return span.start_line > 0 && span.start_column > 0;
@@ -106,6 +107,10 @@ CalyndaRtTypeTag bc_checked_type_to_runtime_tag(CheckedType type) {
         }
     }
     if (type.kind == CHECKED_TYPE_NAMED) {
+        /* `num` is an integer widened to 64 bits. */
+        if (type.name && type.array_depth == 0 && calynda_builtin_is_constraint_type(type.name)) {
+            return CALYNDA_RT_TYPE_INT64;
+        }
         if (type.name && strcmp(type.name, "arr") == 0) {
             return CALYNDA_RT_TYPE_HETERO_ARRAY;
         }
@@ -190,7 +195,7 @@ size_t bc_intern_union_type_descriptor(BytecodeBuildContext *context,
         }
     }
 
-    if (!bc_reserve_items((void **)&context->program->constants,
+    if (!calynda_reserve_items((void **)&context->program->constants,
                           &context->program->constant_capacity,
                           context->program->constant_count + 1,
                           sizeof(*context->program->constants))) {

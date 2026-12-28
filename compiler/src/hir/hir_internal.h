@@ -2,6 +2,7 @@
 #define HIR_INTERNAL_H
 
 #include "hir.h"
+#include "support.h"
 
 typedef struct {
     HirProgram         *program;
@@ -35,8 +36,6 @@ void hr_set_error(HirBuildContext *context,
                   const AstSourceSpan *related_span,
                   const char *format,
                   ...);
-bool hr_reserve_items(void **items, size_t *capacity,
-                      size_t needed, size_t item_size);
 char *hr_qualified_name_to_string(const AstQualifiedName *name);
 bool hr_append_named_symbol(HirNamedSymbol **items, size_t *count,
                             size_t *capacity, HirNamedSymbol symbol);

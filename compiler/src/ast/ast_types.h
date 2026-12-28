@@ -14,30 +14,22 @@ typedef enum {
     AST_MODIFIER_THREAD_LOCAL
 } AstModifier;
 
+/* Primitive types, generated from surface/types.def. Alias spellings such
+ * as `int` are not types: the parser replaces them with what they name. */
 typedef enum {
-    AST_PRIMITIVE_INT8 = 0,
-    AST_PRIMITIVE_INT16,
-    AST_PRIMITIVE_INT32,
-    AST_PRIMITIVE_INT64,
-    AST_PRIMITIVE_UINT8,
-    AST_PRIMITIVE_UINT16,
-    AST_PRIMITIVE_UINT32,
-    AST_PRIMITIVE_UINT64,
-    AST_PRIMITIVE_FLOAT32,
-    AST_PRIMITIVE_FLOAT64,
-    AST_PRIMITIVE_BOOL,
-    AST_PRIMITIVE_CHAR,
-    AST_PRIMITIVE_STRING,
-    AST_PRIMITIVE_BYTE,
-    AST_PRIMITIVE_SBYTE,
-    AST_PRIMITIVE_SHORT,
-    AST_PRIMITIVE_INT,
-    AST_PRIMITIVE_LONG,
-    AST_PRIMITIVE_ULONG,
-    AST_PRIMITIVE_UINT,
-    AST_PRIMITIVE_FLOAT,
-    AST_PRIMITIVE_DOUBLE
+#define CALYNDA_PRIMITIVE(id, spelling, kind, value_bits, memory_bytes) AST_PRIMITIVE_##id,
+#include "../surface/types.def"
+#undef CALYNDA_PRIMITIVE
 } AstPrimitiveType;
+
+typedef enum {
+    AST_PRIMITIVE_KIND_SIGNED = 0,
+    AST_PRIMITIVE_KIND_UNSIGNED,
+    AST_PRIMITIVE_KIND_FLOAT,
+    AST_PRIMITIVE_KIND_BOOL,
+    AST_PRIMITIVE_KIND_CHAR,
+    AST_PRIMITIVE_KIND_STRING
+} AstPrimitiveKind;
 
 typedef enum {
     AST_TYPE_VOID = 0,
@@ -244,5 +236,15 @@ typedef struct {
     AstExpression *else_branch;
 } AstTernaryExpression;
 
-#include "ast_types_p2.inc"
+typedef struct {
+    AstBinaryOperator operator;
+    AstExpression    *left;
+    AstExpression    *right;
+} AstBinaryExpression;
+
+typedef struct {
+    AstUnaryOperator operator;
+    AstExpression   *operand;
+} AstUnaryExpression;
+
 #endif /* CALYNDA_AST_TYPES_H */

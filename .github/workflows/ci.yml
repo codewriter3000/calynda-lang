@@ -11,14 +11,85 @@ permissions:
 
 jobs:
   test:
-    name: Compiler test suite
-    runs-on: ubuntu-latest
+    name: Compiler tests (gcc-${{ matrix.gcc }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        gcc: [13, 14]
+    env:
+      CC: gcc-${{ matrix.gcc }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y gcc make
+        run: sudo apt-get update && sudo apt-get install -y gcc-${{ matrix.gcc }} make
+
+      - name: Run unit and end-to-end tests
+        run: cd compiler && make CC="$CC" clean && make CC="$CC" -j"$(nproc)" calynda build_native && make CC="$CC" test
+
+  cross:
+    # Runs the same suite with the aarch64 and riscv64 toolchains and
+    # qemu-user installed, so cross-target tests are executed, not skipped.
+    # Allowed to fail until the cross targets are green; remove
+    # continue-on-error once they are.
+    name: Cross targets under qemu
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make \
+            gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu qemu-user
 
       - name: Run tests
         run: cd compiler && ./run_tests.sh
+
+  tooling:
+    # The MCP server and the VS Code grammar are generated from the compiler
+    # and ask it for every answer, so they are built and tested against it.
+    name: MCP server, VS Code grammar and docs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mcp-server/package-lock.json
+
+      - name: Build the compiler
+        run: make -C compiler -j"$(nproc)" calynda
+
+      - name: Generated files match the compiler
+        run: |
+          node mcp-server/scripts/sync-from-compiler.mjs --check
+          node vscode-calynda/scripts/sync-grammar.mjs --check
+
+      - name: MCP server build and tests
+        run: cd mcp-server && npm ci && npm test
+
+      - name: MCP package contains only dist
+        run: |
+          cd mcp-server
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const files = require("./pack.json")[0].files.map(f => f.path);
+            const extra = files.filter(f => !f.startsWith("dist/") && !["package.json", "README.md", "LICENSE"].includes(f));
+            if (extra.length) { console.error("unexpected files in the package:", extra); process.exit(1); }
+            console.log(`${files.length} files`);
+          '
+
+      - name: VS Code grammar tests
+        run: node vscode-calynda/scripts/test-grammar.mjs
+
+      - name: Documentation links
+        run: python3 scripts/check-doc-links.py

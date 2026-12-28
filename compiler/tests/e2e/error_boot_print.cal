@@ -1,0 +1,8 @@
+// expect-error: boot code uses io.stdlib.print
+// targets: x86_64
+import io.stdlib;
+
+boot -> {
+    stdlib.print("x");
+    return 0;
+};

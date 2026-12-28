@@ -1,0 +1,7 @@
+// expect-error: takes at most one argument
+import io.stdlib;
+
+start -> {
+    stdlib.print(1, 8);
+    return 0;
+};

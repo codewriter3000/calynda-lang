@@ -51,11 +51,18 @@ const CALYNDA_LANGUAGE_FACTS = `Calynda key facts:
 - Inline assembly: int32 name = asm(int32 a) -> { ... }; passed through to assembler unchanged
 - Stable unsafe manual memory: manual { ... }; / manual checked { ... }; with malloc/calloc/realloc/free, cleanup(value, fn), stackalloc(size), deref/store/offset/addr, and ptr<T>
 - Types: int8/16/32/64, uint8/16/32/64, float32/64, bool, char, string, T[], arr<?>, ptr<T>, layout types, Thread, Future<T>, Mutex, Atomic<T>, void
-- Java-style aliases: byte, sbyte, short, int, long, ulong, uint, float, double
+- Alias spellings (same types as the canonical names): sbyte, short, int, long, byte, uint, ulong, float, double
 - Type aliases: type Name = ExistingType;
 - Threading: spawn launches a zero-arg callable; void returns Thread, non-void returns Future<T>; Thread has .join()/.cancel(); Future<T> has .get()/.cancel(); Mutex.new() creates a mutex with .lock()/.unlock()
-- thread_local exists for storage with cross-thread identity, not ordinary stack locals
-- Atomic<T> is alpha.2-only and limited to first-class single-word runtime values
+- thread_local Type name = constant; gives a top-level binding one copy per thread (number, bool or char types; literal initial value)
+- Atomic<T> holds one atomically updated value: Atomic.new(v), load(), store(v), exchange(v)
+- Integers keep their declared width (arithmetic and casts wrap); narrowing needs an explicit cast such as int32(someInt64); .length is int64
+- Floats are IEEE 754; num means any integer type, not a float
+- Untyped (var) parameters hold a value of any type; cast before arithmetic: int32(x) + 1; typeof/isint/isstring read the real type
+- io.stdlib provides only print(value) and input(); print takes one argument, so combine values with a template literal
+- string + string concatenates and == compares contents
+- There are no loops or if statements: use the ternary operator and recursion; throw is a statement
+- Operands are evaluated left to right
 - Tagged unions with reified generics: union Option<T> { Some(T), None }; union values expose read-only .tag and .payload
 - Heterogeneous arrays: arr<?> mixed = [1, "hello", true]; indexed reads produce external values and indexed writes remain rejected
 - Layout declarations exist for ptr<T> use; layout fields are limited to scalar primitive types

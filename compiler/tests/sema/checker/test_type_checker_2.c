@@ -52,14 +52,15 @@ extern int tests_failed;
     }                                                                       \
 } while (0)
 #define ASSERT_CONTAINS(needle, haystack, msg) do {                         \
+    const char *haystack_ = (haystack);                                     \
     tests_run++;                                                            \
-    if ((haystack) != NULL && strstr((haystack), (needle)) != NULL) {       \
+    if (haystack_ != NULL && strstr(haystack_, (needle)) != NULL) {               \
         tests_passed++;                                                     \
     } else {                                                                \
         tests_failed++;                                                     \
         fprintf(stderr, "  FAIL [%s:%d] %s: missing \"%s\" in \"%s\"\n", \
                 __FILE__, __LINE__, (msg), (needle),                        \
-                (haystack) ? (haystack) : "(null)");                       \
+                haystack_ ? haystack_ : "(null)");                           \
     }                                                                       \
 } while (0)
 #define RUN_TEST(fn) do {                                                   \
@@ -73,7 +74,7 @@ void test_type_checker_infers_symbols_and_expressions(void) {
         "int32 add = (int32 a, int32 b) -> a + b;\n"
         "start(string[] args) -> {\n"
         "    var values = [1, 2, 3];\n"
-        "    var total = add(values[0], int32(2.5));\n"
+        "    var total = add(values[0], int32(2));\n"
         "    return total;\n"
         "};\n";
     Parser parser;

@@ -1,0 +1,7 @@
+// expect-stdout: string
+import io.stdlib;
+start -> {
+    arr<?> h = [1, "two", true];
+    stdlib.print(typeof(h[1]));
+    return 0;
+};

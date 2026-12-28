@@ -1,0 +1,17 @@
+// An assembly function used as a value is called with its declared types.
+// targets: x86_64
+// expect-stdout: 42
+// expect-stdout: 2
+import io.stdlib;
+int32 raw = asm(int32 a, int32 b) -> {
+    mov eax, edi
+    imul eax, esi
+    ret
+};
+int32 apply = (var f) -> int32(f(1, 2));
+start -> {
+    var h = raw;
+    stdlib.print(h(6, 7));
+    stdlib.print(apply(raw));
+    return 0;
+};

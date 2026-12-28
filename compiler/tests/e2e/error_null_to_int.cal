@@ -1,0 +1,5 @@
+// expect-error: Cannot assign expression of type null
+start -> {
+    int32 i = null;
+    return i;
+};
