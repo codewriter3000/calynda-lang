@@ -43,7 +43,7 @@ bool hr_lower_binding_or_start_decl(HirBuildContext *context,
 
         hir_decl->as.binding.name = ast_copy_text(ast_decl->as.binding_decl.name);
         hir_decl->as.binding.symbol = symbol;
-        hir_decl->as.binding.type = info->type;
+        hir_decl->as.binding.type = hr_info_type(info);
         hir_decl->as.binding.is_final = symbol->is_final;
         hir_decl->as.binding.is_exported = symbol->is_exported;
         hir_decl->as.binding.is_static = symbol->is_static;
@@ -62,7 +62,7 @@ bool hr_lower_binding_or_start_decl(HirBuildContext *context,
         } else {
             hir_decl->as.binding.initializer =
                 hr_make_default_initializer_expression(context,
-                                                       info->type,
+                                                       hr_info_type(info),
                                                        ast_decl->as.binding_decl.name_span);
         }
         if (!hir_decl->as.binding.name || !hir_decl->as.binding.initializer) {

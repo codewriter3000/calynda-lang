@@ -242,14 +242,28 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
     extra_argument_count = 0;
 
     if (expression->as.memory_op.kind == HIR_MEMORY_CLEANUP) {
-        if (!mr_lower_expression(context, expression->as.memory_op.arguments[0], &argument_value) ||
-            !mr_lower_callee(context, expression->as.memory_op.arguments[1], &callee_value)) {
+        if (!mr_lower_expression(context, expression->as.memory_op.arguments[0], &argument_value)) {
+            return false;
+        }
+        /* cleanup(pointer, free) calls free directly: no function value is
+         * built, so it also works where there are no closures (boot). */
+        if (!(expression->as.memory_op.cleanup_with_free
+                  ? mr_value_from_global(context->build,
+                                         use_bounds_checks ? "__calynda_bc_free" : "free",
+                                         mr_checked_type_void_value(),
+                                         &callee_value)
+                  : mr_lower_callee(context, expression->as.memory_op.arguments[1],
+                                    &callee_value))) {
+            mr_value_free(&argument_value);
             return false;
         }
 
         if (!mr_register_manual_cleanup(context,
                         &argument_value,
                         &callee_value,
+                        expression->as.memory_op.cleanup_with_free ||
+                            mr_expression_names_function_unit(
+                                context, expression->as.memory_op.arguments[1]),
                         expression->source_span,
                         value)) {
             mr_value_free(&argument_value);
@@ -290,7 +304,11 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
                 function_name = "__calynda_mmio_deref";
             }
         } else if (use_bounds_checks) {
+            /* The check covers exactly the bytes read, so the helper is
+             * always told how many there are. */
             function_name = "__calynda_bc_deref";
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0 && element_size != 8) {
             function_name = "__calynda_deref_sized";
             extra_argument_count = 1;
@@ -300,10 +318,11 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
         break;
     case HIR_MEMORY_OFFSET:
         if (use_bounds_checks) {
+            /* An untyped address moves in 8-byte words, as it does
+             * without checks. */
             function_name = "__calynda_bc_offset";
-            if (element_size != 0) {
-                extra_argument_count = 1;
-            }
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0) {
             function_name = "__calynda_offset_stride";
             extra_argument_count = 1;
@@ -321,6 +340,8 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
             }
         } else if (use_bounds_checks) {
             function_name = "__calynda_bc_store";
+            extra_argument_count = 1;
+            element_size = element_size != 0 ? element_size : 8;
         } else if (element_size != 0 && element_size != 8) {
             function_name = "__calynda_store_sized";
             extra_argument_count = 1;
@@ -370,6 +391,7 @@ bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
     if (!mr_register_manual_cleanup(context,
                                     &argument_value,
                                     &callee_value,
+                                    true,
                                     expression->source_span,
                                     value)) {
         mr_value_free(&callee_value);

@@ -1,0 +1,6 @@
+// Only what a package exports can be reached through its name.
+// archive: packages/shapes
+// expect-error: Package 'com.example.shapes' does not export 'internalScale'.
+import com.example.shapes;
+
+start -> shapes.internalScale(1);

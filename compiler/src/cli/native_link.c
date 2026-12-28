@@ -84,7 +84,22 @@ int calynda_native_link(const CalyndaNativeLinkOptions *options) {
 /* Symbols exported by runtime_boot.c. `make boot-exports-check` compares
  * this list with the built archive. */
 static const char *const BOOT_RUNTIME_EXPORTS[] = {
+    "malloc",
+    "calloc",
+    "realloc",
+    "free",
     "__calynda_addr",
+    "__calynda_bc_calloc",
+    "__calynda_bc_deref",
+    "__calynda_bc_free",
+    "__calynda_bc_malloc",
+    "__calynda_bc_offset",
+    "__calynda_bc_realloc",
+    "__calynda_bc_stackalloc",
+    "__calynda_bc_store",
+    "__calynda_float32_from_bits",
+    "__calynda_float32_to_bits",
+    "__calynda_stackalloc",
     "__calynda_deref",
     "__calynda_deref_sized",
     "__calynda_mmio_deref",
@@ -130,12 +145,7 @@ static const struct {
     { "__calynda_typeof",           "typeof" },
     { "__calynda_is",               "isint / isstring / other type queries" },
     { "__calynda_pkg_",             "an imported package used as a value" },
-    { "__calynda_stackalloc",       "stackalloc (it is backed by the heap, and there is none; use a fixed address)" },
-    { "__calynda_",                 "a hosted runtime helper" },
-    { "malloc",                     "malloc (there is no heap; use a fixed address)" },
-    { "calloc",                     "calloc (there is no heap; use a fixed address)" },
-    { "realloc",                    "realloc (there is no heap)" },
-    { "free",                       "free (there is no heap)" }
+    { "__calynda_",                 "a hosted runtime helper" }
 };
 
 static bool boot_symbol_is_defined(const char *assembly, const char *symbol, size_t length) {
@@ -262,7 +272,7 @@ bool calynda_native_boot_preflight_report(const char *assembly,
 
     if (reported_count > 0) {
         boot_report(report, context, "note",
-                    "boot programs can use integers, floats, bool, char, strings, typed arrays, memory through ptr<T> and mmio<T> at addresses you choose, inline asm and direct function calls. To supply the missing pieces yourself, emit assembly with 'calynda asm' and link it against your own runtime.");
+                    "boot programs can use integers, floats, bool, char, strings, typed arrays, manual memory (malloc, stackalloc, ptr<T>, checked pointers, mmio<T>), inline asm and direct function calls. To supply the missing pieces yourself, emit assembly with 'calynda asm' and link it against your own runtime.");
         return false;
     }
     return true;

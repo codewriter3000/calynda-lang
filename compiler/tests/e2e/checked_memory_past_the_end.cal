@@ -1,0 +1,12 @@
+// An access that starts inside a checked allocation but runs past its end is
+// stopped: the last int32 of a 6-byte block has only two bytes.
+// expect-exit: 70
+// expect-runtime-error: out-of-bounds access of 4 byte(s)
+start -> {
+    manual checked {
+        ptr<int32> values = malloc(6);
+        store(offset(values, 1), 1);
+        free(values);
+    };
+    return 0;
+};

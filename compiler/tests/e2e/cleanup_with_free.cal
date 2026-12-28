@@ -1,0 +1,34 @@
+// cleanup(pointer, free) releases the pointer when its manual block ends,
+// with no lambda to write. A top-level function or a function value works
+// as the second argument too, and cleanups run last-registered first.
+// expect-stdout: 42
+// expect-stdout: body
+// expect-stdout: lambda
+// expect-stdout: held true
+// expect-stdout: note true
+// expect-stdout: 7
+// expect-stdout: done
+import io.stdlib;
+
+void note = (int64 p) -> stdlib.print(`note ${p != 0}`);
+(int64) -> void held = null;
+
+start -> {
+    held = (int64 p) -> stdlib.print(`held ${p != 0}`);
+    manual {
+        ptr<int32> p = cleanup(malloc(16), free);
+        store(p, 42);
+        stdlib.print(deref(p));
+        int64 a = cleanup(malloc(8), note);
+        int64 b = cleanup(malloc(8), held);
+        int64 c = cleanup(malloc(8), (int64 q) -> { stdlib.print("lambda"); free(q); });
+        stdlib.print("body");
+    };
+    manual checked {
+        ptr<int32> c = cleanup(malloc(8), free);
+        store(c, 7);
+        stdlib.print(deref(c));
+    };
+    stdlib.print("done");
+    return 0;
+};

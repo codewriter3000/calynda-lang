@@ -111,8 +111,11 @@ void test_type_checker_infers_symbols_and_expressions(void) {
     add_info = type_checker_get_symbol_info(&checker, add_symbol);
     REQUIRE_TRUE(add_info != NULL, "type info for add exists");
     ASSERT_TRUE(add_info->is_callable, "add binding is callable");
-    ASSERT_EQ_INT(CHECKED_TYPE_VALUE, add_info->type.kind, "add type kind");
-    ASSERT_EQ_INT(AST_PRIMITIVE_INT32, add_info->type.primitive, "add return primitive");
+    ASSERT_EQ_INT(CHECKED_TYPE_FUNCTION, add_info->type.kind, "add type kind");
+    REQUIRE_TRUE(add_info->type.function != NULL, "add has a function signature");
+    ASSERT_EQ_INT(2, (int)add_info->type.function->parameter_count, "add parameter count");
+    ASSERT_EQ_INT(AST_PRIMITIVE_INT32, add_info->type.function->return_type.primitive,
+                  "add return primitive");
     ASSERT_EQ_INT(AST_PRIMITIVE_INT32, add_info->callable_return_type.primitive,
                   "add callable return primitive");
 

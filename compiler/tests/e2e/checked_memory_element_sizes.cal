@@ -1,0 +1,31 @@
+// Checked memory reads and writes exactly the bytes of the pointer's element
+// type, so storing through a ptr<int8> leaves the next byte alone, and an
+// untyped address moves in 8-byte words.
+// expect-stdout: 9
+// expect-stdout: 1
+// expect-stdout: -2
+// expect-stdout: 99
+// expect-stdout: 5
+import io.stdlib;
+start -> {
+    manual checked {
+        ptr<int8> bytes = malloc(4);
+        store(offset(bytes, 1), 9);
+        store(bytes, 1);
+        store(offset(bytes, 3), -2);
+        stdlib.print(deref(offset(bytes, 1)));
+        stdlib.print(deref(bytes));
+        stdlib.print(deref(offset(bytes, 3)));
+        int64 words = malloc(16);
+        store(offset(words, 1), 99);
+        stdlib.print(deref(offset(words, 1)));
+        ptr<int32> grown = malloc(4);
+        store(grown, 5);
+        grown = realloc(grown, 8);
+        stdlib.print(deref(grown));
+        free(grown);
+        free(words);
+        free(bytes);
+    };
+    return 0;
+};

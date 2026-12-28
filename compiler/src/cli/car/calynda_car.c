@@ -16,6 +16,7 @@ bool qualified_names_equal(const AstQualifiedName *a, const AstQualifiedName *b)
 bool import_already_present(const AstProgram *merged,
                               const AstImportDecl *import_decl);
 bool copy_import_decl(AstImportDecl *dst, const AstImportDecl *src);
+bool mark_merged_package_import(AstImportDecl *import_decl, const CarArchive *archive);
 static bool append_archive_files(CarArchive *dst, const CarArchive *src);
 
 /* Scan to a specific line in a source string (1-based). */
@@ -273,8 +274,17 @@ int calynda_compile_car_to_machine_program(const CarArchive *archive,
         for (j = 0; j < prog->import_count; j++) {
             AstImportDecl *imp = &prog->imports[j];
 
-            if (import_is_in_archive(imp, source_archive)) {
-                continue; /* Skip intra-archive imports */
+            bool in_archive = import_is_in_archive(imp, source_archive);
+
+            /*
+             * A package from the archive is already part of the merged
+             * program, so importing its names (selectively or with a
+             * wildcard) needs nothing more. Importing the package itself
+             * is kept: it is what gives `package.member` a meaning.
+             */
+            if (in_archive &&
+                imp->kind != AST_IMPORT_PLAIN && imp->kind != AST_IMPORT_ALIAS) {
+                continue;
             }
             if (import_already_present(&merged, imp)) {
                 continue; /* Already added */
@@ -282,7 +292,9 @@ int calynda_compile_car_to_machine_program(const CarArchive *archive,
 
             {
                 AstImportDecl copy;
-                if (!copy_import_decl(&copy, imp)) {
+                if (!copy_import_decl(&copy, imp) ||
+                    (in_archive && !mark_merged_package_import(&copy, source_archive))) {
+                    ast_import_decl_free(&copy);
                     fprintf(stderr, "car: out of memory copying import\n");
                     exit_code = 1;
                     goto cleanup_merged;

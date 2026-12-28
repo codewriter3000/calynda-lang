@@ -221,7 +221,7 @@ bool ae_emit_line(FILE *out, const char *format, ...);
 bool ae_emit_two_operand(FILE *out, const char *mnemonic, AsmOperand *destination, AsmOperand *source);
 bool ae_emit_setcc(FILE *out, const char *mnemonic, AsmOperand *destination);
 bool ae_emit_shift(FILE *out, const char *mnemonic, AsmOperand *destination, AsmOperand *source);
-bool ae_emit_div(FILE *out, const char *mnemonic, AsmOperand *source);
+bool ae_emit_div(FILE *out, const char *mnemonic, AsmOperand *source, size_t label_id);
 
 /* asm_emit_opcodes.c */
 typedef enum {

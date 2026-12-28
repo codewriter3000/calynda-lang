@@ -94,6 +94,11 @@ void ast_import_decl_free(AstImportDecl *decl) {
     }
     free(decl->selected_names);
 
+    for (i = 0; i < decl->package_export_count; i++) {
+        free(decl->package_exports[i]);
+    }
+    free(decl->package_exports);
+
     memset(decl, 0, sizeof(*decl));
 }
 

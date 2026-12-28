@@ -1,0 +1,24 @@
+// A package from an --archive dependency is used through its name, or
+// through the alias given to it: shapes.area(2, 3). A local variable with
+// the same name as a member does not get in the way.
+// archive: packages/shapes
+// expect-stdout: 6
+// expect-stdout: 4
+// expect-stdout: 20
+// expect-stdout: 35
+// expect-stdout: 12
+import io.stdlib;
+import com.example.shapes;
+import com.example.shapes as geometry;
+
+int32 padded = (int32 area) -> shapes.area(area, 5) + area;
+
+start -> {
+    stdlib.print(shapes.area(2, 3));
+    stdlib.print(shapes.sides);
+    stdlib.print(geometry.area(geometry.sides, 5));
+    stdlib.print(padded(5) + shapes.sides + 1);
+    var compute = shapes.area;
+    stdlib.print(compute(3, 4));
+    return 0;
+};

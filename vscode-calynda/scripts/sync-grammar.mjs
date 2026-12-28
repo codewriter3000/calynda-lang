@@ -46,7 +46,9 @@ const constants = inCategory('constant');
 const generated = {
   keywords: {
     'keyword.control.calynda': words(inCategory('declaration', 'control')),
-    'storage.modifier.calynda': words([...inCategory('modifier'), 'var']),
+    'storage.modifier.calynda': words(inCategory('modifier')),
+    // `var` stands where a type would: `var total = 0`, `(var value)`.
+    'storage.type.var.calynda': words(['var']),
     'keyword.other.calynda': words(typeConstructors),
     // Memory operations are ordinary names unless they are being called.
     'keyword.other.memory.calynda': `${words(names(surface.memoryOperations))}(?=\\s*\\()`,
@@ -96,14 +98,25 @@ for (const [key, scopes] of Object.entries(generated)) {
 }
 grammar.repository.operators.patterns = operators.map(([name, match]) => ({ name, match }));
 
-// Declaration and parameter patterns start with "any type name": rewrite
-// that alternation where it appears.
+// Rules that name a declared thing start with "any type name", written as
+// `(?:void|...|[A-Z]...`: rewrite the word list wherever it appears.
 const anyType = [...primitiveTypes, ...builtinTypes, ...typeConstructors].join('|');
-for (const pattern of grammar.repository.declarations.patterns) {
-  if (pattern.match) {
-    pattern.match = pattern.match.replace(/\(\(\?:[A-Za-z0-9_|]+\|\[A-Z\]/, `((?:${anyType}|[A-Z]`);
+const anyTypeList = /\(\?:void\|[A-Za-z0-9_|]+\|\[A-Z\]/g;
+const rewriteTypeLists = node => {
+  if (Array.isArray(node)) { node.forEach(rewriteTypeLists); return; }
+  if (!node || typeof node !== 'object') return;
+  for (const key of ['match', 'begin', 'end']) {
+    if (typeof node[key] === 'string') {
+      node[key] = node[key].replace(anyTypeList, `(?:${anyType}|[A-Z]`);
+    }
   }
+  Object.values(node).forEach(rewriteTypeLists);
+};
+if (primitiveTypes[0] !== 'void') {
+  console.error('sync-grammar: the type list must start with void, which marks it in the grammar.');
+  process.exit(2);
 }
+rewriteTypeLists(grammar.repository);
 
 const manifest = JSON.parse(readFileSync(packagePath, 'utf8'));
 manifest.version = surface.version;

@@ -1,0 +1,8 @@
+// A function is not a value of the type it returns, so it cannot be an element of an int32 array.
+// expect-error: Cannot assign expression of type ((int32) -> int32)[2] to local 'table' of type int32[]
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+start -> {
+    int32[] table = [inc, dec];
+    return 0;
+};

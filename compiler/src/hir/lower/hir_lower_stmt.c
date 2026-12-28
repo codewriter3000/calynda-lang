@@ -82,7 +82,7 @@ static HirExpression *hr_new_swap_assignment_expression(HirBuildContext *context
         return NULL;
     }
 
-    expression->type = target_info->type;
+    expression->type = hr_info_type(target_info);
     expression->source_span = source_span;
     expression->as.assignment.operator = AST_ASSIGN_OP_ASSIGN;
     expression->as.assignment.target = hr_lower_expression(context, target);
@@ -333,7 +333,7 @@ bool hr_lower_swap_statement(HirBuildContext *context,
     temp_binding->source_span = statement->source_span;
     temp_binding->as.local_binding.name = temp_name;
     temp_binding->as.local_binding.symbol = temp_symbol;
-    temp_binding->as.local_binding.type = left_info->type;
+    temp_binding->as.local_binding.type = hr_info_type(left_info);
     temp_binding->as.local_binding.is_final = false;
     temp_binding->as.local_binding.owns_symbol = true;
     temp_binding->as.local_binding.source_span = statement->source_span;
@@ -386,7 +386,7 @@ bool hr_lower_swap_statement(HirBuildContext *context,
                      "Out of memory while lowering HIR swap statement.");
         return false;
     }
-    right_assign->as.expression->type = left_info->type;
+    right_assign->as.expression->type = hr_info_type(left_info);
     right_assign->as.expression->source_span = statement->source_span;
     right_assign->as.expression->as.assignment.operator = AST_ASSIGN_OP_ASSIGN;
     right_assign->as.expression->as.assignment.target =
@@ -395,7 +395,7 @@ bool hr_lower_swap_statement(HirBuildContext *context,
         hr_new_synthetic_symbol_expression(context,
                                            temp_symbol,
                                            temp_name_buffer,
-                                           left_info->type,
+                                           hr_info_type(left_info),
                                            statement->source_span);
     if (!right_assign->as.expression->as.assignment.target ||
         !right_assign->as.expression->as.assignment.value) {
@@ -473,7 +473,7 @@ HirStatement *hr_lower_statement(HirBuildContext *context,
                 return NULL;
             }
             hir_statement->as.local_binding.symbol = symbol;
-            hir_statement->as.local_binding.type = info->type;
+            hir_statement->as.local_binding.type = hr_info_type(info);
             hir_statement->as.local_binding.is_callable = info->is_callable;
             hir_statement->as.local_binding.is_final = symbol->is_final;
             hir_statement->as.local_binding.source_span = statement->as.local_binding.name_span;
@@ -491,7 +491,7 @@ HirStatement *hr_lower_statement(HirBuildContext *context,
             } else {
                 hir_statement->as.local_binding.initializer =
                     hr_make_default_initializer_expression(context,
-                                                           info->type,
+                                                           hr_info_type(info),
                                                            statement->as.local_binding.name_span);
             }
             if (!hir_statement->as.local_binding.initializer) {

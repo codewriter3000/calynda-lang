@@ -51,13 +51,18 @@ static void check_write_symbols(const AstProgram *program,
         calynda_json_write_string(writer->out, symbol_kind_name(symbol->kind));
         info = type_checker_get_symbol_info(checker, symbol);
         if (info) {
-            CheckedType shown = info->is_callable ? info->callable_return_type : info->type;
+            /* A function declared with a lambda is described by what it
+             * returns and its parameter names; anything else, a variable or
+             * alias of function type included, by its type. */
+            bool is_function = info->is_callable && symbol->kind != SYMBOL_KIND_TYPE_ALIAS &&
+                               !(info->parameters && info->parameters->types_only);
+            CheckedType shown = is_function ? info->callable_return_type : info->type;
 
             if (checked_type_to_string(shown, type_text, sizeof(type_text))) {
-                fputs(info->is_callable ? ", \"returns\": " : ", \"type\": ", writer->out);
+                fputs(is_function ? ", \"returns\": " : ", \"type\": ", writer->out);
                 calynda_json_write_string(writer->out, type_text);
             }
-            if (info->is_callable && info->parameters) {
+            if (is_function && info->parameters) {
                 size_t p;
 
                 fputs(", \"parameters\": [", writer->out);

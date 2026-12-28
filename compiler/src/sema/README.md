@@ -157,7 +157,15 @@ typedef struct {
 } CheckedType;
 ```
 
-The type checker stores a `TypeCheckInfo` for every expression and symbol. Besides the `CheckedType`, it records whether the value is callable and, if so, its return type and parameter list. There are no function types: a function's static type is its return type plus that callable mark.
+The type checker stores a `TypeCheckInfo` for every expression and symbol. Besides the `CheckedType`, it records whether the value is callable and, if so, its return type and parameter list.
+
+A function value's type is a function type (`CHECKED_TYPE_FUNCTION`), which points at a `CheckedFunctionSignature` owned by the checker: the return type and the parameter types. Two function types are equal when their signatures are, so `tc_checked_type_equals` and `tc_checked_type_assignable` compare them structurally, and `tc_type_check_info_make` marks any value of function type as callable. That is what lets a function read from a variable, an array or another function's result be called.
+
+A binding whose initializer is a lambda is declared with the lambda's return type (`int32 inc = (int32 x) -> x + 1;`); `tc_resolve_binding_symbol` gives the binding the function type. A binding given an existing function may be declared the same way (`int32 held = inc;`) and also gets the function's type; the declared type must equal the function's return type.
+
+Default arguments are filled in only where the call names a function declaration (`tc_callee_names_function_declaration`), because a variable can hold any function of its type. For the same reason `tc_check_function_declaration_not_replaced` rejects assigning to a top-level function, and to a local function declared with defaults. A lambda written where a function type is already known (a call argument, an assigned value, a returned value) is checked against that type's return type by `tc_check_lambda_for_function_type`.
+
+HIR and the stages after it describe a function value the older way, by its return type plus `is_callable` and a signature; `hr_info_type` in `hir_internal.h` makes that conversion at the one place HIR reads the checker's types.
 
 ## Multi-Pass Analysis
 

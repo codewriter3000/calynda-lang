@@ -162,7 +162,7 @@ static bool rt_text_append_word_depth(RtText *text, CalyndaRtWord word, int dept
             CALYNDA_RT_TYPE_RAW_WORD, depth);
     }
     case CALYNDA_RT_OBJECT_CLOSURE:
-        return rt_text_append_cstr(text, "<closure>");
+        return rt_text_append_cstr(text, "<function>");
     case CALYNDA_RT_OBJECT_PACKAGE:
         return rt_text_append_cstr(text, "<package:") &&
                rt_text_append_cstr(text, ((const CalyndaRtPackage *)(const void *)header)->name) &&

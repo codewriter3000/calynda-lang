@@ -278,6 +278,18 @@ bool resolved_type_to_string(ResolvedType type, char *buffer, size_t buffer_size
             }
         }
         return tr_append_array_extents_to_string(type, buffer, buffer_size, &written);
+
+    case RESOLVED_TYPE_FUNCTION: {
+        char *text = ast_type_to_string(type.function_type);
+
+        written = snprintf(buffer, buffer_size,
+                           type.array_depth > 0 ? "(%s)" : "%s", text ? text : "?");
+        free(text);
+        if (written < 0 || (size_t)written >= buffer_size) {
+            return false;
+        }
+        return tr_append_array_extents_to_string(type, buffer, buffer_size, &written);
+    }
     }
 
     return false;

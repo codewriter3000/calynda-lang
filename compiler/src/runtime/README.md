@@ -37,7 +37,7 @@ The build produces three static archives per target:
 
 The AArch64 and RISC-V 64 archives carry a `_aarch64` or `_riscv64` suffix (for example `calynda_runtime_ms_aarch64.a`) and are built with `make runtime-aarch64` and `make runtime-riscv64`. `--gc-plugin path.a` links a custom archive in place of the hosted one.
 
-The runtime is compiled with `-Os`, one function per section, and programs are linked with `--gc-sections`, so an executable contains only the helpers it reaches. The boot runtime is additionally compiled with `-ffreestanding -fno-builtin -fno-stack-protector` and does not depend on libc or pthreads.
+The runtime is compiled with `-Os`, one function per section, and programs are linked with `--gc-sections`, so an executable contains only the helpers it reaches. The boot runtime is additionally compiled with `-ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns` (the last keeps the compiler from turning a byte loop into a call to `memset`) and does not depend on libc or pthreads.
 
 ## Runtime Data Types
 
@@ -272,11 +272,11 @@ The generated `main` calls `calynda_rt_start_process` with the program's entry. 
 
 - Hosted programs use a garbage collector. The default is mark-and-sweep (`calynda_runtime_ms.a`); `--gc legacy` selects the append-only registry (`calynda_runtime.a`), and `--gc-plugin path.a` links a custom backend.
 - Manual memory (`manual`, `manual checked`, `ptr<T>`, `stackalloc`, `cleanup`) is separate from the GC-managed object model. Its helpers are in `runtime_manual.c` and `format/runtime_bounds.c`.
-- The boot runtime has no GC and no `malloc`. It allocates string and array objects from a fixed 64 KiB static buffer and never frees them.
+- The boot runtime has no GC. Its heap is a fixed region inside the image (64 KiB; `make BOOT_HEAP_CAPACITY=<bytes>` changes it) managed as a list of blocks: first fit, split on allocation, joined with the next free block on release. String and array objects come from it and are never freed; `malloc`, `calloc`, `realloc`, `free` and `stackalloc` in `manual` blocks use the same heap, and the four C names are weak symbols so an image can bring its own allocator.
 
 ## Boot Runtime
 
-`runtime_boot.c` implements only part of the language: string equality, typed arrays (literal, index load and store, `car` / `cdr`, `.length`), integer division-by-zero trapping, `mmio<T>` loads and stores, and `fence` / `cacheclean` / `cachefinal`. `calynda build` and `calynda check` report by name each language feature a `boot` program uses that this runtime does not provide. `make test` checks that the list of boot exports in `../cli/native_link.c` matches the built archive.
+`runtime_boot.c` implements only part of the language: string equality, typed arrays (literal, index load and store, `car` / `cdr`, `.length`), integer division-by-zero trapping, `mmio<T>` loads and stores, manual memory (the heap operations, `stackalloc`, `ptr<T>` access and the checked forms, which trap on a bad access or a full heap), and `fence` / `cacheclean` / `cachefinal`. `calynda build` and `calynda check` report by name each language feature a `boot` program uses that this runtime does not provide. `make test` checks that the list of boot exports in `../cli/native_link.c` matches the built archive.
 
 ## Debugging Support
 

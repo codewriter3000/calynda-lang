@@ -4,7 +4,7 @@
 bool tc_check_array_literal(TypeChecker *checker,
                             const AstExpression *expression,
                             TypeCheckInfo *info);
-static const AstParameterList tc_empty_parameter_list = { NULL, 0, 0 };
+static const AstParameterList tc_empty_parameter_list = { .items = NULL };
 
 static const Symbol *tc_find_named_type_symbol(const TypeChecker *checker,
                                                CheckedType type) {
@@ -618,7 +618,8 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                 break;
             }
 
-            if (target_type.kind == CHECKED_TYPE_VALUE && target_type.array_depth > 0) {
+            if ((target_type.kind == CHECKED_TYPE_VALUE ||
+                 target_type.kind == CHECKED_TYPE_FUNCTION) && target_type.array_depth > 0) {
                 info = tc_type_check_info_make(
                     tc_checked_type_consume_array_prefix(target_type, 1));
                 break;
@@ -659,14 +660,14 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
             }
             if (tc_checked_type_is_named_type(target_type, "Thread") &&
                 strcmp(expression->as.member.member, "join") == 0) {
-                info = tc_type_check_info_make_callable(tc_checked_type_void(),
+                info = tc_type_check_info_make_callable(NULL, tc_checked_type_void(),
                                                         &tc_empty_parameter_list);
                 info.type = target_type;
                 break;
             }
             if (tc_checked_type_is_named_type(target_type, "Thread") &&
                 strcmp(expression->as.member.member, "cancel") == 0) {
-                info = tc_type_check_info_make_callable(tc_checked_type_void(),
+                info = tc_type_check_info_make_callable(NULL, tc_checked_type_void(),
                                                         &tc_empty_parameter_list);
                 info.type = target_type;
                 break;
@@ -682,14 +683,14 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                     return NULL;
                 }
                 if (strcmp(expression->as.member.member, "get") == 0) {
-                    info = tc_type_check_info_make_callable(
+                    info = tc_type_check_info_make_callable(NULL, 
                         has_generic_arg ? generic_arg_type : tc_checked_type_external(),
                         &tc_empty_parameter_list);
                     info.type = target_type;
                     break;
                 }
                 if (strcmp(expression->as.member.member, "cancel") == 0) {
-                    info = tc_type_check_info_make_callable(tc_checked_type_void(),
+                    info = tc_type_check_info_make_callable(NULL, tc_checked_type_void(),
                                                             &tc_empty_parameter_list);
                     info.type = target_type;
                     break;
@@ -706,19 +707,19 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                     return NULL;
                 }
                 if (strcmp(expression->as.member.member, "load") == 0) {
-                    info = tc_type_check_info_make_callable(
+                    info = tc_type_check_info_make_callable(NULL, 
                         has_generic_arg ? generic_arg_type : tc_checked_type_external(),
                         &tc_empty_parameter_list);
                     info.type = target_type;
                     break;
                 }
                 if (strcmp(expression->as.member.member, "store") == 0) {
-                    info = tc_type_check_info_make_callable(tc_checked_type_void(), NULL);
+                    info = tc_type_check_info_make_callable(NULL, tc_checked_type_void(), NULL);
                     info.type = target_type;
                     break;
                 }
                 if (strcmp(expression->as.member.member, "exchange") == 0) {
-                    info = tc_type_check_info_make_callable(
+                    info = tc_type_check_info_make_callable(NULL, 
                         has_generic_arg ? generic_arg_type : tc_checked_type_external(),
                         NULL);
                     info.type = target_type;
@@ -746,14 +747,14 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                     expression->as.member.target->as.identifier &&
                     strcmp(expression->as.member.target->as.identifier, "Mutex") == 0 &&
                     strcmp(expression->as.member.member, "new") == 0) {
-                    info = tc_type_check_info_make_callable(tc_checked_type_named("Mutex", 0, 0),
+                    info = tc_type_check_info_make_callable(NULL, tc_checked_type_named("Mutex", 0, 0),
                                                             &tc_empty_parameter_list);
                     info.type = target_type;
                     break;
                 }
                 if (strcmp(expression->as.member.member, "lock") == 0 ||
                     strcmp(expression->as.member.member, "unlock") == 0) {
-                    info = tc_type_check_info_make_callable(tc_checked_type_void(),
+                    info = tc_type_check_info_make_callable(NULL, tc_checked_type_void(),
                                                             &tc_empty_parameter_list);
                     info.type = target_type;
                     break;
@@ -763,7 +764,7 @@ const TypeCheckInfo *tc_check_expression_more(TypeChecker *checker,
                 expression->as.member.target->as.identifier &&
                 strcmp(expression->as.member.target->as.identifier, "Atomic") == 0 &&
                 strcmp(expression->as.member.member, "new") == 0) {
-                info = tc_type_check_info_make_callable(tc_checked_type_named("Atomic", 1, 0),
+                info = tc_type_check_info_make_callable(NULL, tc_checked_type_named("Atomic", 1, 0),
                                                         NULL);
                 info.type = tc_checked_type_named("Atomic", 1, 0);
                 break;

@@ -274,9 +274,12 @@ bool mr_lower_short_circuit_binary(MirUnitBuildContext *context,
 bool mr_lower_memory_op_expression(MirUnitBuildContext *context,
                                    const HirExpression *expression,
                                    MirValue *value);
+bool mr_expression_names_function_unit(const MirUnitBuildContext *context,
+                                       const HirExpression *expression);
 bool mr_register_manual_cleanup(MirUnitBuildContext *context,
                                 const MirValue *argument,
                                 const MirValue *callee,
+                                bool callee_is_code,
                                 AstSourceSpan source_span,
                                 MirValue *captured_argument);
 bool mr_enter_manual_scope(MirUnitBuildContext *context,

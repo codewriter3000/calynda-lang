@@ -972,11 +972,20 @@ const TypeCheckInfo *tc_check_expression_ext(TypeChecker *checker,
                     ? (size_t)-1
                     : callee_info->parameters->count;
 
+                /* Default arguments are filled in only when the call names
+                 * the function it calls. */
+                bool defaults_apply = tc_callee_names_function_declaration(
+                    checker, expression->as.call.callee);
+                bool has_defaults = false;
+
                 for (i = 0; i < callee_info->parameters->count; i++) {
                     if (callee_info->parameters->items[i].is_varargs) {
                         break;
                     }
-                    if (!callee_info->parameters->items[i].default_expr) {
+                    if (callee_info->parameters->items[i].default_expr) {
+                        has_defaults = true;
+                    }
+                    if (!defaults_apply || !callee_info->parameters->items[i].default_expr) {
                         required_count++;
                     }
                 }
@@ -991,6 +1000,17 @@ const TypeCheckInfo *tc_check_expression_ext(TypeChecker *checker,
                                         required_count,
                                         required_count == 1 ? "" : "s",
                                         expression->as.call.arguments.count);
+                    } else if (required_count == maximum_count) {
+                        tc_set_error_at(checker,
+                                        expression->source_span,
+                                        NULL,
+                                        "Call expects %zu argument%s but got %zu.%s",
+                                        required_count,
+                                        required_count == 1 ? "" : "s",
+                                        expression->as.call.arguments.count,
+                                        has_defaults && !defaults_apply
+                                            ? " Default arguments are filled in only when a function is called by the name it was declared with; a variable can hold any function of its type."
+                                            : "");
                     } else {
                         tc_set_error_at(checker,
                                         expression->source_span,
@@ -1030,6 +1050,13 @@ const TypeCheckInfo *tc_check_expression_ext(TypeChecker *checker,
                             return NULL;
                         }
                         continue;
+                    }
+                    if (!callee_info->parameters->items[param_index].is_untyped &&
+                        !tc_check_lambda_for_function_type(
+                            checker, arg_expr,
+                            tc_checked_type_from_ast_type(
+                                checker, &callee_info->parameters->items[param_index].type))) {
+                        return NULL;
                     }
                 }
 

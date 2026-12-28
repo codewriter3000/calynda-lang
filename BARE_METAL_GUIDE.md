@@ -154,22 +154,57 @@ Treat them as unsupported by default in `boot` code.
 The memory operations are only allowed inside a `manual { ... }` block, in
 `boot` programs as in hosted ones.
 
-These work in `boot`. The freestanding runtime provides them, and they touch
-only the addresses you give them:
+All of them work in `boot`; the freestanding runtime provides them:
 
 - `addr(value)` to turn a number into a `ptr<T>`
 - `deref(pointer)` and `store(pointer, value)`, with the width of `T`
 - `offset(pointer, count)` on a `ptr<T>` or an `mmio<T>`, in steps of `T`
 - `mmio<T>` and `.value` for device registers
+- `malloc`, `calloc`, `realloc` and `free`
+- `stackalloc`, which is released when its `manual` block ends
+- `cleanup(pointer, free)`, which frees the pointer when its `manual` block
+	ends. Give it `free` itself: a lambda is a closure, which `boot` code does
+	not have.
+- the checked forms, `manual checked { ... }` and `ptr<T, checked>`
 
-These do not, because there is no heap and no bounds table without an
-operating system:
+### The boot heap
 
-- `malloc`, `calloc`, `realloc`, `free`
-- `stackalloc` (it is backed by the heap) and `cleanup(...)`
-- the checked forms: `manual checked { ... }` and `ptr<T, checked>`
+There is no operating system to ask for memory, so the heap is a fixed region
+inside the image: 64 KiB unless the runtime is built with another size.
+Blocks are aligned to 16 bytes, a freed block is reused, and neighbouring free
+blocks are joined. Array literals, `cdr` and strings built at run time come
+out of the same region and are never given back, because a boot program has
+no garbage collector.
 
-`calynda check` and `calynda build` name each one a `boot` program uses.
+To change the size, rebuild the boot runtime with the capacity you want:
+
+```sh
+make -C compiler clean
+make -C compiler calynda BOOT_HEAP_CAPACITY=1048576
+```
+
+`malloc`, `calloc`, `realloc` and `free` are weak symbols. If you link your own
+allocator into the image, yours are used instead.
+
+### When something goes wrong
+
+A boot program has nowhere to print an error, so the two kinds of `manual`
+block differ in what a failure does.
+
+In a plain `manual` block the operations behave like their C namesakes:
+`malloc`, `calloc`, `realloc` and `stackalloc` give null when the heap is
+full, and nothing checks where a pointer points.
+
+In a `manual checked` block, and through a `ptr<T, checked>`, the runtime
+stops the machine with the target's trap instruction (`ud2` on x86-64, `brk`
+on AArch64, `ebreak` on RISC-V) when:
+
+- the heap is full;
+- a `deref` or `store` is not wholly inside a block that is still allocated;
+- an `offset` starts from a pointer that is not inside such a block.
+
+A full heap also traps when the request comes from an array literal, `cdr` or
+a string, in any block, because those have no way to report it.
 
 ## Practical Writing Rules
 
@@ -192,6 +227,7 @@ Good bare-metal examples:
 - `boot -> { uart_putc(72); uart_putc(73); return 0; };`
 - `boot -> { mmio<uint32> uart = 0x4000_0000; uart.value = 72; fence(); return 0; };`
 - `boot -> { manual { ptr<uint32> word = addr(0x2000_0000); store(word, 1); return int32(deref(word)); }; return 0; };`
+- `boot -> { manual { ptr<int32> p = cleanup(malloc(64), free); store(p, 7); return deref(p); }; return 0; };`
 - `boot -> { int32[] values = [1, 2, 3]; return car(values) + cdr(values)[0]; };`
 - `boot -> { string text = "hello"; return int32(car(text)) + int32(cdr(text).length); };`
 - direct calls into `asm()` functions, statement-level `asm { ... };`, or hardware wrapper functions
@@ -203,7 +239,6 @@ Bad default bare-metal examples:
 - `boot -> object.member;`
 - `boot -> typeof(value);`
 - `boot -> spawn worker;`
-- `boot -> { manual { ptr<int32> p = malloc(64); }; return 0; };`
 
 ## Conservative Rule Of Thumb
 

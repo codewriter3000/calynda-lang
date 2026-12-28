@@ -30,6 +30,14 @@ bool ast_dump_type(AstDumpBuilder *builder, const AstType *type, bool is_inferre
         return calynda_text_append(builder, "<null-type>");
     }
 
+    if (type->kind == AST_TYPE_FUNCTION) {
+        char *text = ast_type_to_string(type);
+        bool ok = text && calynda_text_append(builder, text);
+
+        free(text);
+        return ok;
+    }
+
     if (type->kind == AST_TYPE_VOID) {
         if (!calynda_text_append(builder, "void")) {
             return false;

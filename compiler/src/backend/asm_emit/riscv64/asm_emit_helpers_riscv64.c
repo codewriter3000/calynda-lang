@@ -456,8 +456,23 @@ bool ae_emit_float_instruction_riscv64(FILE *out, AeFloatOp op,
     case AE_FP_LE:      return ae_emit_line(out, "    fle.d %s, ft0, ft1\n", reg);
     case AE_FP_GT:      return ae_emit_line(out, "    flt.d %s, ft1, ft0\n", reg);
     case AE_FP_GE:      return ae_emit_line(out, "    fle.d %s, ft1, ft0\n", reg);
-    case AE_FP_TOINT_S: return ae_emit_line(out, "    fcvt.l.d %s, ft0, rtz\n", reg);
-    case AE_FP_TOINT_U: return ae_emit_line(out, "    fcvt.lu.d %s, ft0, rtz\n", reg);
+    case AE_FP_TOINT_S:
+    case AE_FP_TOINT_U: {
+        /* fcvt saturates at the ends of the range, which is the language's
+         * rule, but turns NaN into the largest value: the rule is 0. feq of
+         * a value with itself is 0 only for NaN, which makes the mask. */
+        const char *mask = strcmp(reg, "t6") == 0 ? "t5" : "t6";
+
+        return ae_emit_line(out,
+                            "    feq.d %s, ft0, ft0\n"
+                            "    %s %s, ft0, rtz\n"
+                            "    neg %s, %s\n"
+                            "    and %s, %s, %s\n",
+                            mask,
+                            op == AE_FP_TOINT_S ? "fcvt.l.d" : "fcvt.lu.d", reg,
+                            mask, mask,
+                            reg, reg, mask);
+    }
     }
     return false;
 }

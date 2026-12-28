@@ -266,6 +266,14 @@ typedef struct {
     char           **selected_names;  /* for AST_IMPORT_SELECTIVE */
     size_t           selected_count;
     size_t           selected_capacity;
+    /*
+     * Set when several files are compiled as one program and this import
+     * names a package among them: its declarations are part of the program
+     * already, and `package.member` refers to one of the names it exports.
+     */
+    bool             is_merged_package;
+    char           **package_exports;
+    size_t           package_export_count;
 } AstImportDecl;
 
 typedef struct {

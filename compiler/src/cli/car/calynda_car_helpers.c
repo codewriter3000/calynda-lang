@@ -112,9 +112,14 @@ bool import_already_present(const AstProgram *merged,
     size_t i;
 
     for (i = 0; i < merged->import_count; i++) {
+        const char *existing_alias = merged->imports[i].alias;
+
         if (merged->imports[i].kind == import_decl->kind &&
             qualified_names_equal(&merged->imports[i].module_name,
-                                  &import_decl->module_name)) {
+                                  &import_decl->module_name) &&
+            ((!existing_alias && !import_decl->alias) ||
+             (existing_alias && import_decl->alias &&
+              strcmp(existing_alias, import_decl->alias) == 0))) {
             return true;
         }
     }
@@ -141,6 +146,10 @@ bool copy_import_decl(AstImportDecl *dst, const AstImportDecl *src) {
         }
     }
 
+    /* Diagnostics about the import point at where it was written. */
+    dst->module_name.source_span = src->module_name.source_span;
+    dst->module_name.tail_span = src->module_name.tail_span;
+
     /* Copy alias if present */
     if (src->alias) {
         dst->alias = strdup(src->alias);
@@ -158,5 +167,66 @@ bool copy_import_decl(AstImportDecl *dst, const AstImportDecl *src) {
         }
     }
 
+    return true;
+}
+
+/*
+ * Marks `import_decl` as naming a package that is compiled into the same
+ * program, and records the names that package exports. The declarations
+ * themselves are already in the merged program; the import is kept so that
+ * `package.member` (or `alias.member`) can be resolved to them.
+ */
+bool mark_merged_package_import(AstImportDecl *import_decl, const CarArchive *archive) {
+    CarExportedSymbol *exported = NULL;
+    size_t exported_count = 0;
+    size_t length = 0;
+    size_t i;
+    char *package_name;
+    char *cursor;
+
+    for (i = 0; i < import_decl->module_name.count; i++) {
+        length += strlen(import_decl->module_name.segments[i]) + 1;
+    }
+    package_name = malloc(length + 1);
+    if (!package_name) {
+        return false;
+    }
+    cursor = package_name;
+    for (i = 0; i < import_decl->module_name.count; i++) {
+        size_t part_length = strlen(import_decl->module_name.segments[i]);
+
+        if (i > 0) {
+            *cursor++ = '.';
+        }
+        memcpy(cursor, import_decl->module_name.segments[i], part_length);
+        cursor += part_length;
+    }
+    *cursor = '\0';
+
+    if (!car_archive_collect_exported_symbols(archive, package_name,
+                                              &exported, &exported_count)) {
+        free(package_name);
+        return false;
+    }
+    free(package_name);
+
+    import_decl->is_merged_package = true;
+    if (exported_count > 0) {
+        import_decl->package_exports = calloc(exported_count,
+                                              sizeof(*import_decl->package_exports));
+        if (!import_decl->package_exports) {
+            car_exported_symbol_list_free(exported, exported_count);
+            return false;
+        }
+    }
+    for (i = 0; i < exported_count; i++) {
+        import_decl->package_exports[i] = strdup(exported[i].name);
+        if (!import_decl->package_exports[i]) {
+            car_exported_symbol_list_free(exported, exported_count);
+            return false;
+        }
+        import_decl->package_export_count++;
+    }
+    car_exported_symbol_list_free(exported, exported_count);
     return true;
 }

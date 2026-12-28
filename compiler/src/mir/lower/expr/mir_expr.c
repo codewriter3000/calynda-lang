@@ -226,6 +226,13 @@ bool mr_lower_expression(MirUnitBuildContext *context,
         if (!mr_lower_expression(context, expression->as.cast.expression, &instruction.as.cast.operand)) {
             return false;
         }
+        if (expression->as.cast.expression->is_callable) {
+            /* A function's recorded type is what it returns; the word being
+             * converted is the function object itself. */
+            memset(&instruction.as.cast.operand.type, 0,
+                   sizeof(instruction.as.cast.operand.type));
+            instruction.as.cast.operand.type.kind = CHECKED_TYPE_EXTERNAL;
+        }
         if (!mr_current_block(context)) {
             mr_instruction_free(&instruction);
             mr_set_error(context->build,

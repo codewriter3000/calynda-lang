@@ -40,7 +40,8 @@ typedef enum {
     AST_TYPE_THREAD,
     AST_TYPE_MUTEX,
     AST_TYPE_FUTURE,
-    AST_TYPE_ATOMIC
+    AST_TYPE_ATOMIC,
+    AST_TYPE_FUNCTION
 } AstTypeKind;
 
 typedef struct {
@@ -49,6 +50,7 @@ typedef struct {
 } AstArrayDimension;
 
 typedef struct AstType AstType;
+typedef struct AstParameterList AstParameterList;
 
 typedef enum {
     AST_GENERIC_ARG_WILDCARD = 0,
@@ -76,6 +78,13 @@ struct AstType {
     size_t            dimension_count;
     size_t            dimension_capacity;
     AstGenericArgList generic_args;
+    /*
+     * For AST_TYPE_FUNCTION, `(int32, string) -> bool`. The parameters have
+     * types but no names worth keeping; they are a parameter list so that a
+     * call through a value of this type is checked like any other call.
+     */
+    AstParameterList *function_parameters;
+    AstType          *function_return_type;
 };
 
 typedef struct {
@@ -108,11 +117,14 @@ typedef struct {
     bool          is_block;       /* true when declared with `|var` (non-local return block) */
 } AstParameter;
 
-typedef struct {
+struct AstParameterList {
     AstParameter *items;
     size_t       count;
     size_t       capacity;
-} AstParameterList;
+    /* The parameters of a function type, which have types but no names of
+     * their own: each is named "argument N" for messages. */
+    bool         types_only;
+};
 
 typedef struct {
     AstExpression **items;

@@ -1,0 +1,9 @@
+// A package is a namespace, not a value.
+// archive: packages/shapes
+// expect-error: Package 'com.example.shapes' is not a value.
+import com.example.shapes;
+
+start -> {
+    var everything = shapes;
+    return 0;
+};

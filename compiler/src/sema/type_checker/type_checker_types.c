@@ -321,11 +321,95 @@ CheckedType tc_checked_type_type_param(const char *name) {
     return type;
 }
 
-CheckedType tc_checked_type_function(size_t param_count) {
+/* ---- Function types --------------------------------------------------- */
+
+static bool tc_function_signatures_equal(const CheckedFunctionSignature *left,
+                                         const CheckedFunctionSignature *right) {
+    size_t i;
+
+    if (left == right) {
+        return true;
+    }
+    if (!left || !right ||
+        left->parameter_count != right->parameter_count ||
+        left->has_varargs != right->has_varargs ||
+        !tc_checked_type_equals(left->return_type, right->return_type)) {
+        return false;
+    }
+    for (i = 0; i < left->parameter_count; i++) {
+        if (!tc_checked_type_equals(left->parameter_types[i], right->parameter_types[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * The type of a function that takes `parameters` and returns `return_type`.
+ * A signature is built once for each parameter list and return type, so
+ * asking again for the same function gives the same type.
+ */
+CheckedType tc_checked_type_function(TypeChecker *checker,
+                                     const AstParameterList *parameters,
+                                     CheckedType return_type) {
     CheckedType type = tc_checked_type_invalid();
+    CheckedFunctionSignature *signature;
+    size_t i;
+
+    if (!checker || !parameters) {
+        return type;
+    }
+    for (i = 0; i < checker->function_signature_count; i++) {
+        signature = checker->function_signatures[i];
+        if (signature->parameters == parameters &&
+            tc_checked_type_equals(signature->return_type, return_type)) {
+            type.kind = CHECKED_TYPE_FUNCTION;
+            type.function = signature;
+            return type;
+        }
+    }
+
+    signature = calloc(1, sizeof(*signature));
+    if (signature && parameters->count > 0) {
+        signature->parameter_types = calloc(parameters->count,
+                                            sizeof(*signature->parameter_types));
+    }
+    if (!signature || (parameters->count > 0 && !signature->parameter_types) ||
+        !calynda_reserve_items((void **)&checker->function_signatures,
+                               &checker->function_signature_capacity,
+                               checker->function_signature_count + 1,
+                               sizeof(*checker->function_signatures))) {
+        if (signature) {
+            free(signature->parameter_types);
+        }
+        free(signature);
+        tc_set_error(checker, "Out of memory while recording a function type.");
+        return type;
+    }
+    signature->parameters = parameters;
+    signature->parameter_count = parameters->count;
+    signature->return_type = return_type;
+    checker->function_signatures[checker->function_signature_count++] = signature;
+    for (i = 0; i < parameters->count; i++) {
+        const AstParameter *parameter = &parameters->items[i];
+
+        signature->parameter_types[i] = parameter->is_untyped
+            ? tc_checked_type_external()
+            : tc_checked_type_from_ast_type(checker, &parameter->type);
+        if (parameter->is_varargs) {
+            signature->has_varargs = true;
+        }
+    }
+
     type.kind = CHECKED_TYPE_FUNCTION;
-    type.generic_arg_count = param_count;
+    type.function = signature;
     return type;
+}
+
+/* True for a function value: a function type that is not an array of them. */
+bool tc_checked_type_is_function(CheckedType type) {
+    return type.kind == CHECKED_TYPE_FUNCTION && type.array_depth == 0 &&
+           type.function != NULL;
 }
 
 bool tc_checked_type_is_hetero_array(CheckedType type) {
@@ -364,7 +448,8 @@ bool tc_checked_type_equals(CheckedType left, CheckedType right) {
     }
 
     if (left.kind == CHECKED_TYPE_FUNCTION) {
-        return left.generic_arg_count == right.generic_arg_count;
+        return tc_function_signatures_equal(left.function, right.function) &&
+               tc_checked_type_array_extents_equal(left, right);
     }
 
     return tc_primitive_canonical(left.primitive) == tc_primitive_canonical(right.primitive) &&
@@ -386,6 +471,7 @@ bool tc_checked_type_is_string(CheckedType type) {
 bool tc_checked_type_has_length_member(CheckedType type) {
     return tc_checked_type_is_string(type) ||
            (type.kind == CHECKED_TYPE_VALUE && type.array_depth > 0) ||
+           (type.kind == CHECKED_TYPE_FUNCTION && type.array_depth > 0) ||
            tc_checked_type_is_hetero_array(type);
 }
 
@@ -403,6 +489,7 @@ bool tc_checked_type_is_integral(CheckedType type) {
 bool tc_checked_type_is_reference_like(CheckedType type) {
     return (type.kind == CHECKED_TYPE_VALUE &&
             (type.array_depth > 0 || type.primitive == AST_PRIMITIVE_STRING)) ||
+           type.kind == CHECKED_TYPE_FUNCTION ||
            type.kind == CHECKED_TYPE_EXTERNAL;
 }
 

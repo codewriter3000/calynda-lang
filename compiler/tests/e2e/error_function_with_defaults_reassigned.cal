@@ -1,0 +1,8 @@
+// A local function's default arguments would be applied to whatever replaced it.
+// expect-error: Cannot assign to 'scale': it is declared with default arguments
+int32 twice = (int32 x, int32 y) -> x * 2;
+start -> {
+    int32 scale = (int32 x, int32 y = 5) -> x * y;
+    scale = twice;
+    return scale(1);
+};

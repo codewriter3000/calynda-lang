@@ -352,8 +352,8 @@ CalyndaRtWord __calynda_bc_calloc(CalyndaRtWord n, CalyndaRtWord size);
 CalyndaRtWord __calynda_bc_realloc(CalyndaRtWord ptr, CalyndaRtWord new_size);
 void          __calynda_bc_free(CalyndaRtWord ptr);
 CalyndaRtWord __calynda_bc_stackalloc(CalyndaRtWord size);
-CalyndaRtWord __calynda_bc_deref(CalyndaRtWord ptr);
-void          __calynda_bc_store(CalyndaRtWord ptr, CalyndaRtWord value);
+CalyndaRtWord __calynda_bc_deref(CalyndaRtWord ptr, CalyndaRtWord size);
+void          __calynda_bc_store(CalyndaRtWord ptr, CalyndaRtWord value, CalyndaRtWord size);
 CalyndaRtWord __calynda_bc_offset(CalyndaRtWord ptr, CalyndaRtWord idx,
                                   CalyndaRtWord elem_size);
 

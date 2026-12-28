@@ -7,8 +7,19 @@ bool mr_lower_template_part_value(MirUnitBuildContext *context,
     if (!context || !expression || !value) {
         return false;
     }
-    if (!expression->is_callable || expression->callable_signature.parameter_count != 0) {
+    if (!expression->is_callable) {
         return mr_lower_expression(context, expression, value);
+    }
+    if (expression->callable_signature.parameter_count != 0) {
+        /* A function that needs arguments is shown as a function. Its
+         * recorded type is what it returns, which is not what the word
+         * holds: the word is the function object. */
+        if (!mr_lower_expression(context, expression, value)) {
+            return false;
+        }
+        memset(&value->type, 0, sizeof(value->type));
+        value->type.kind = CHECKED_TYPE_EXTERNAL;
+        return true;
     }
 
     memset(&instruction, 0, sizeof(instruction));
@@ -622,13 +633,44 @@ static bool mr_expression_names_global(const HirExpression *expression) {
            expression->as.symbol.kind != SYMBOL_KIND_LOCAL;
 }
 
+/* True when the expression is the name of a top-level function. */
+bool mr_expression_names_function_unit(const MirUnitBuildContext *context,
+                                       const HirExpression *expression) {
+    return context && expression && mr_expression_names_global(expression) &&
+           mr_symbol_is_function_unit(context->build, expression->as.symbol.symbol);
+}
+
 /*
  * Lowers the function being called. A top-level function called by name
- * stays a reference to its unit, so the call is direct.
+ * stays a reference to its unit, so the call is direct. A top-level
+ * variable that holds a function is not a unit: its value is read first
+ * and the call goes through that.
  */
 bool mr_lower_callee(MirUnitBuildContext *context,
                      const HirExpression *expression,
                      MirValue *value) {
+    if (mr_expression_names_global(expression) &&
+        expression->as.symbol.kind == SYMBOL_KIND_TOP_LEVEL_BINDING &&
+        !mr_symbol_is_function_unit(context->build, expression->as.symbol.symbol)) {
+        MirValue held;
+        size_t copy_index = 0;
+
+        if (!mr_value_from_global(context->build,
+                                  mr_hir_symbol_global_name(&expression->as.symbol),
+                                  expression->type,
+                                  &held) ||
+            !mr_append_synthetic_local(context, "callee", held.type,
+                                       expression->source_span, &copy_index) ||
+            !mr_append_store_local_instruction(context, copy_index, held,
+                                               expression->source_span)) {
+            return false;
+        }
+        memset(value, 0, sizeof(*value));
+        value->kind = MIR_VALUE_LOCAL;
+        value->type = held.type;
+        value->as.local_index = copy_index;
+        return true;
+    }
     if (mr_expression_names_global(expression)) {
         return mr_value_from_global(context->build,
                                     mr_hir_symbol_global_name(&expression->as.symbol),

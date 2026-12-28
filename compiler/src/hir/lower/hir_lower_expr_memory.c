@@ -41,7 +41,8 @@ static void hr_lower_memory_pointer_metadata(HirBuildContext *context,
     if (hir_expression->as.memory_op.kind != HIR_MEMORY_DEREF &&
         hir_expression->as.memory_op.kind != HIR_MEMORY_OFFSET &&
         hir_expression->as.memory_op.kind != HIR_MEMORY_STORE &&
-        hir_expression->as.memory_op.kind != HIR_MEMORY_ADDR) {
+        hir_expression->as.memory_op.kind != HIR_MEMORY_ADDR &&
+        !hir_expression->as.memory_op.cleanup_with_free) {
         return;
     }
 
@@ -51,7 +52,7 @@ static void hr_lower_memory_pointer_metadata(HirBuildContext *context,
         return;
     }
 
-    first_argument_type = first_argument_info->type;
+    first_argument_type = hr_info_type(first_argument_info);
     if (!hr_checked_type_is_pointer_like(first_argument_type)) {
         return;
     }
@@ -94,7 +95,7 @@ HirExpression *hr_lower_mmio_value_expression(HirBuildContext *context,
         return NULL;
     }
 
-    hir_expression->type = info->type;
+    hir_expression->type = hr_info_type(info);
     hir_expression->is_callable = info->is_callable;
     hir_expression->source_span = expression->source_span;
     hir_expression->as.memory_op.kind = HIR_MEMORY_DEREF;
@@ -134,6 +135,7 @@ HirExpression *hr_lower_memory_expression(HirBuildContext *context,
                                           const TypeCheckInfo *info) {
     HirExpression *hir_expression;
     size_t memory_index;
+    size_t argument_count;
 
     hir_expression = hr_expression_new(HIR_EXPR_MEMORY_OP);
     if (!hir_expression) {
@@ -144,17 +146,28 @@ HirExpression *hr_lower_memory_expression(HirBuildContext *context,
         return NULL;
     }
 
-    hir_expression->type = info->type;
+    hir_expression->type = hr_info_type(info);
     hir_expression->is_callable = info->is_callable;
     hir_expression->source_span = expression->source_span;
     hir_expression->as.memory_op.kind = (HirMemoryOpKind)expression->as.memory_op.kind;
     hir_expression->as.memory_op.element_size = 0;
     hir_expression->as.memory_op.is_checked_ptr = false;
     hir_expression->as.memory_op.is_mmio = false;
+    hir_expression->as.memory_op.cleanup_with_free =
+        symbol_table_cleanup_uses_builtin_free(context->symbols, expression);
     hr_lower_memory_pointer_metadata(context, expression, hir_expression);
+    if (hir_expression->as.memory_op.cleanup_with_free) {
+        /* Only the pointer is a value; a mmio<T> is never freed. */
+        hir_expression->as.memory_op.is_mmio = false;
+        hir_expression->as.memory_op.element_size = 0;
+        hir_expression->as.memory_op.has_element_type = false;
+    }
 
-    hir_expression->as.memory_op.argument_count = expression->as.memory_op.arguments.count;
-    if (expression->as.memory_op.arguments.count == 0) {
+    argument_count = hir_expression->as.memory_op.cleanup_with_free
+        ? 1
+        : expression->as.memory_op.arguments.count;
+    hir_expression->as.memory_op.argument_count = argument_count;
+    if (argument_count == 0) {
         return hir_expression;
     }
 
@@ -170,9 +183,7 @@ HirExpression *hr_lower_memory_expression(HirBuildContext *context,
         return NULL;
     }
 
-    for (memory_index = 0;
-         memory_index < expression->as.memory_op.arguments.count;
-         memory_index++) {
+    for (memory_index = 0; memory_index < argument_count; memory_index++) {
         hir_expression->as.memory_op.arguments[memory_index] =
             hr_lower_expression(context, expression->as.memory_op.arguments.items[memory_index]);
         if (!hir_expression->as.memory_op.arguments[memory_index]) {

@@ -1,0 +1,5 @@
+// A function returning int64 is not a function returning int32.
+// expect-error: expects (int32) -> int32 but got (int32) -> int64
+int64 wide = (int32 x) -> x;
+int32 apply = ((int32) -> int32 f, int32 x) -> f(x);
+start -> apply(wide, 1);

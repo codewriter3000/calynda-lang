@@ -40,6 +40,7 @@ There is no interpreter path. AST or IR interpretation is not part of the design
 ## Language Features
 
 - First-class lambdas with arrow syntax
+- Function types, written like a lambda without the names: `(int32, int32) -> int32`. A function can be a parameter, a variable, a return value or an array element (`((int32) -> int32)[]`), and `type Handler = (string) -> void;` names one. A binding given a lambda is declared with what the lambda returns: `int32 inc = (int32 x) -> x + 1;` makes `inc` an `(int32) -> int32`.
 - Homogeneous typed arrays, including fixed-size annotations such as `int32[4]` with semantic extent checks, and heterogeneous `arr<?>` arrays
 - Tagged unions with constructor syntax and read-only `.tag` / `.payload` access
 - Layout declarations for describing typed-pointer memory structures
@@ -48,7 +49,7 @@ There is no interpreter path. AST or IR interpretation is not part of the design
 - Memory operations (`malloc`, `calloc`, `realloc`, `free`, `deref`, `store`, `offset`, `addr`, `cleanup`, `stackalloc`) are only allowed inside a `manual` block. Their names are not reserved words, so `int32 offset = 4;` is an ordinary binding.
 - Typed MMIO handles via `mmio<T>` and `mmio<T>.value` for volatile device access
 - Barrier and cache-maintenance builtins: `fence()`, `cacheclean(address)`, `cachefinal()`
-- Deferred cleanup via `cleanup(value, fn)`, which runs `fn(value)` when the enclosing manual scope exits, including on `return` and `throw` paths. The second argument must be a lambda.
+- Deferred cleanup via `cleanup(value, fn)`, which runs `fn(value)` when the enclosing manual scope exits, including on `return` and `throw` paths. `cleanup(pointer, free)` frees the pointer; any function that takes the value works too.
 - Scope-local scratch storage via `stackalloc(size)`, reclaimed at manual-scope exit
 - `manual checked` keeps a growable runtime bounds registry for safer pointer tracking
 - Threading via `spawn`, `Thread`, `Future<T>`, and `Mutex`
@@ -67,7 +68,9 @@ There is no interpreter path. AST or IR interpretation is not part of the design
 - `num` as a parameter or return type that accepts any integer type (not floats)
 - `arr<?>` as a parameter or storage type that accepts any array
 - Variadic parameters: `(int32... nums)` receives the remaining arguments as one `int32[]`
-- Top-level functions are values: they can be stored in a `var`, passed as arguments, and spawned
+- Top-level functions are values: they can be stored in a variable, passed as arguments, returned, and spawned. A variable that holds a function is declared with what the function returns, with its function type, or with `var`: `int32 held = inc;`, `(int32) -> int32 held = inc;` and `var held = inc;` all make `held` a function that `held(1)` calls and `held = dec;` changes.
+- Default arguments are filled in when a function is called by the name it was declared with. A call through a variable, parameter or array element gives every argument.
+- A top-level function is not a variable: `inc = dec;` is an error. Hold the function in a variable and change that.
 - Lambdas capture enclosing locals by reference (writes are visible to the enclosing scope)
 - `io.stdlib`, built into the compiler, with `print(value)` and `input()` / `input(prompt)`
 
@@ -85,7 +88,8 @@ Some rules that are easy to trip over:
 - `typeof` of an array ends in `[]` (`"int32[]"`), of an `arr<?>` is `"arr<?>"`, and of a function is `"function"`.
 - Operands and arguments are evaluated left to right.
 - Assigning to a member (`value.count = 5`) is an error. The exception is `.value` on an `mmio<T>`.
-- An import must name `io.stdlib` or a package from an `--archive` dependency; an unknown module is an error.
+- An import must name `io.stdlib` or a package from an `--archive` dependency; an unknown module is an error. A package is used through its name (`import com.example.utils;` then `utils.twice(21)`), through an alias (`import com.example.utils as u;`), or by importing names from it (`import com.example.utils.{twice};`, `import com.example.utils.*;`).
+- A float converted to an integer is truncated toward zero; a value out of range becomes the nearest 64-bit limit before narrowing, and NaN becomes 0, on every target.
 - `stdlib.print` takes one argument. Use a template literal to combine values.
 - Integer division or modulo by zero stops the program with `runtime: division by zero` and exit status 70.
 
@@ -261,7 +265,7 @@ See [mcp-server/README.md](mcp-server/README.md) for installation and configurat
 - `Atomic<T>` is currently limited to first-class single-word runtime values.
 - Forced cancellation uses pthread cancellation semantics; `Thread.cancel()` / `Future<T>.cancel()` do not yet guarantee Calynda-level cleanup execution for `manual` or `manual checked` scopes.
 - `thread_local` applies to top-level bindings only, not to locals.
-- There are no function types. A function returned from another function, or read back out of a typed array, can only be called through an untyped (`var`) value.
+- Function types match exactly, and two function values cannot be compared with `==`. A `boot` program cannot pass a function as a value.
 - `print` and `input` are direct calls and cannot be stored in a variable or passed as a value.
 - The runtime surface is deliberately small and only covers the helpers the compiler lowers to today.
 - The bytecode backend prints a text dump only. There is no bytecode runner and no binary bytecode format.

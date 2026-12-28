@@ -114,6 +114,15 @@ static CheckedType tc_checked_type_from_generic_ast(TypeChecker *checker,
     case AST_TYPE_ATOMIC:
         result = tc_checked_type_named("Atomic", 1, type->dimension_count);
         break;
+    case AST_TYPE_FUNCTION:
+        result = tc_checked_type_function(
+            checker, type->function_parameters,
+            tc_checked_type_from_ast_type(checker, type->function_return_type));
+        if (result.kind != CHECKED_TYPE_FUNCTION) {
+            return tc_checked_type_invalid();
+        }
+        result.array_depth = type->dimension_count;
+        break;
     default:
         return tc_checked_type_invalid();
     }
@@ -221,6 +230,9 @@ CheckedType tc_checked_type_from_resolved_type(ResolvedType type) {
                                         type.array_depth);
         checked.array_extents = type.array_extents;
         return checked;
+    case RESOLVED_TYPE_FUNCTION:
+        /* Needs the checker: see tc_checked_type_from_ast_type. */
+        return tc_checked_type_invalid();
     }
 
     return tc_checked_type_invalid();
@@ -243,6 +255,19 @@ CheckedType tc_checked_type_from_ast_type(TypeChecker *checker, const AstType *t
          * Fall back to structural conversion in that case.
          */
         result = tc_checked_type_from_generic_ast(checker, type);
+    } else if (resolved_type->kind == RESOLVED_TYPE_FUNCTION) {
+        /* Through an alias the function type is the alias's target, and
+         * the array dimensions are the ones written at this use. */
+        const AstType *function_type = resolved_type->function_type;
+
+        result = tc_checked_type_function(
+            checker, function_type->function_parameters,
+            tc_checked_type_from_ast_type(checker, function_type->function_return_type));
+        if (result.kind != CHECKED_TYPE_FUNCTION) {
+            return tc_checked_type_invalid();
+        }
+        result.array_depth = resolved_type->array_depth;
+        result.array_extents = resolved_type->array_extents;
     } else {
         result = tc_checked_type_from_resolved_type(*resolved_type);
     }
@@ -289,8 +314,35 @@ bool tc_checked_type_assignable(CheckedType target, CheckedType source) {
         return true;
     }
 
+    /*
+     * Function types match exactly: (int32) -> int64 is not an (int8) ->
+     * int32, because a call through the value passes its arguments in the
+     * form the type says. Only the array lengths may differ the way they
+     * may for any array.
+     */
     if (target.kind == CHECKED_TYPE_FUNCTION && source.kind == CHECKED_TYPE_FUNCTION) {
-        return target.generic_arg_count == source.generic_arg_count;
+        CheckedType target_element = target;
+        CheckedType source_element = source;
+
+        target_element.array_depth = 0;
+        target_element.array_extents = NULL;
+        source_element.array_depth = 0;
+        source_element.array_extents = NULL;
+        return tc_checked_type_equals(target_element, source_element) &&
+               tc_checked_type_array_extents_assignable(target, source);
+    }
+    if (target.kind == CHECKED_TYPE_FUNCTION && source.kind == CHECKED_TYPE_NULL) {
+        return true;
+    }
+    if (source.kind == CHECKED_TYPE_FUNCTION && target.kind != CHECKED_TYPE_EXTERNAL &&
+        target.kind != CHECKED_TYPE_VOID) {
+        return false;
+    }
+    /* An untyped value may hold any function, or none: nothing checks its
+     * signature, so it cannot stand in for a typed one. It can still be
+     * called as it is. */
+    if (target.kind == CHECKED_TYPE_FUNCTION && source.kind == CHECKED_TYPE_EXTERNAL) {
+        return false;
     }
 
     if (target.kind == CHECKED_TYPE_VOID) {
@@ -409,6 +461,14 @@ bool tc_merge_types_for_inference(CheckedType left, CheckedType right,
         return true;
     }
 
+    /* An untyped value beside a function stays untyped: nothing says it
+     * has the function's signature. */
+    if ((left.kind == CHECKED_TYPE_EXTERNAL && right.kind == CHECKED_TYPE_FUNCTION) ||
+        (right.kind == CHECKED_TYPE_EXTERNAL && left.kind == CHECKED_TYPE_FUNCTION)) {
+        *merged = tc_checked_type_external();
+        return true;
+    }
+
     /* One side is external (dynamically typed): yield the concrete type */
     if (left.kind == CHECKED_TYPE_EXTERNAL && right.kind != CHECKED_TYPE_VOID) {
         *merged = right;
@@ -452,17 +512,44 @@ bool tc_merge_return_types(CheckedType left, CheckedType right,
     return tc_merge_types_for_inference(left, right, merged);
 }
 
+/*
+ * What is known about a value of `type`. A value of function type can be
+ * called, so the parameters and return type come with it: this is what
+ * makes a function read from a variable, an array or another function's
+ * result callable.
+ */
 TypeCheckInfo tc_type_check_info_make(CheckedType type) {
     TypeCheckInfo info;
 
     memset(&info, 0, sizeof(info));
     info.type = type;
+    if (tc_checked_type_is_function(type)) {
+        info.is_callable = true;
+        info.callable_return_type = type.function->return_type;
+        info.parameters = type.function->parameters;
+    }
     return info;
 }
 
-TypeCheckInfo tc_type_check_info_make_callable(CheckedType return_type,
+/*
+ * A function taking `parameters` and returning `return_type`. Its type is
+ * the function type. Without a parameter list (a member of an external
+ * value, a union constructor) only the return type is known, and the type
+ * stays what the caller sets.
+ */
+TypeCheckInfo tc_type_check_info_make_callable(TypeChecker *checker,
+                                               CheckedType return_type,
                                                const AstParameterList *parameters) {
-    TypeCheckInfo info = tc_type_check_info_make(return_type);
+    TypeCheckInfo info;
+
+    if (checker && parameters) {
+        CheckedType function_type = tc_checked_type_function(checker, parameters, return_type);
+
+        if (function_type.kind == CHECKED_TYPE_FUNCTION) {
+            return tc_type_check_info_make(function_type);
+        }
+    }
+    info = tc_type_check_info_make(return_type);
     info.is_callable = true;
     info.callable_return_type = return_type;
     info.parameters = parameters;
@@ -474,7 +561,7 @@ TypeCheckInfo tc_type_check_info_make_external_value(void) {
 }
 
 TypeCheckInfo tc_type_check_info_make_external_callable(void) {
-    TypeCheckInfo info = tc_type_check_info_make_callable(tc_checked_type_external(), NULL);
+    TypeCheckInfo info = tc_type_check_info_make_callable(NULL, tc_checked_type_external(), NULL);
     info.type = tc_checked_type_external();
     return info;
 }
@@ -542,7 +629,13 @@ CheckedType tc_type_check_source_type(const TypeCheckInfo *info) {
         return tc_checked_type_invalid();
     }
 
-    return info->is_callable ? info->callable_return_type : info->type;
+    /* A function value's type is its function type. The other callables
+     * (a method such as mutex.lock, a union constructor) are only ever
+     * called, and stand for what the call produces. */
+    if (info->is_callable && info->type.kind != CHECKED_TYPE_FUNCTION) {
+        return info->callable_return_type;
+    }
+    return info->type;
 }
 
 const AstSourceSpan *tc_block_context_related_span(const BlockContext *context,

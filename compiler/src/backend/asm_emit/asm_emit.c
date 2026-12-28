@@ -502,14 +502,42 @@ bool ae_emit_shift(FILE *out,
            ae_emit_line(out, "\n    %s %s, cl\n", mnemonic, destination->text);
 }
 
-bool ae_emit_div(FILE *out, const char *mnemonic, AsmOperand *source) {
+bool ae_emit_div(FILE *out, const char *mnemonic, AsmOperand *source, size_t label_id) {
+    AsmOperand divisor;
+    char rcx_name[] = "rcx";
+
     if (!out || !mnemonic || !source) {
         return false;
     }
+    divisor = *source;
     if (source->kind == ASM_OPERAND_IMMEDIATE || source->kind == ASM_OPERAND_ADDRESS) {
-        return ae_emit_line(out, "    mov rcx, ") &&
-               ae_write_operand(out, source) &&
-               ae_emit_line(out, "\n    %s rcx\n", mnemonic);
+        if (!ae_emit_line(out, "    mov rcx, ") || !ae_write_operand(out, source) ||
+            !ae_emit_line(out, "\n")) {
+            return false;
+        }
+        divisor.kind = ASM_OPERAND_REGISTER;
+        divisor.text = rcx_name;
     }
-    return ae_emit_line(out, "    %s ", mnemonic) && ae_write_operand(out, source) && ae_emit_line(out, "\n");
+    if (strcmp(mnemonic, "idiv") == 0) {
+        /*
+         * The most negative integer divided by -1 does not fit, and idiv
+         * traps on it. Dividing by -1 is negation, which wraps the way the
+         * other targets' divide instructions do, and leaves no remainder.
+         */
+        if (!ae_emit_line(out, "    cmp ") || !ae_write_operand(out, &divisor) ||
+            !ae_emit_line(out, ", -1\n"
+                               "    jne .Lcalynda_idiv_%zu\n"
+                               "    neg rax\n"
+                               "    xor edx, edx\n"
+                               "    jmp .Lcalynda_idivdone_%zu\n"
+                               ".Lcalynda_idiv_%zu:\n",
+                          label_id, label_id, label_id) ||
+            !ae_emit_line(out, "    idiv ") || !ae_write_operand(out, &divisor) ||
+            !ae_emit_line(out, "\n.Lcalynda_idivdone_%zu:\n", label_id)) {
+            return false;
+        }
+        return true;
+    }
+    return ae_emit_line(out, "    %s ", mnemonic) && ae_write_operand(out, &divisor) &&
+           ae_emit_line(out, "\n");
 }

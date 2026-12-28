@@ -10,6 +10,8 @@
 #   // expect-runtime-error: <text> the program must print <text> on stderr
 #   // max-size: <bytes>            the executable must not be larger
 #   // targets: <t> [<t>...]        only run on these targets (default: all)
+#   // archive: <dir>               pack tests/e2e/<dir> into a .car and pass it
+#                                   with --archive
 #   // xfail: <reason>              known failure; a pass is reported as an error
 #
 # Run-type tests are built once per GC backend. Cross targets run under
@@ -68,6 +70,15 @@ fail=0
 xfail=0
 failures=
 
+pack_archive() {
+    # pack_archive <file> : sets $car to the packed dependency, or to nothing
+    car=
+    archive_dir=$(directive "$1" archive)
+    [ -n "$archive_dir" ] || return 0
+    car=$WORK/$(basename "$1" .cal).car
+    "$CALYNDA" pack "$SCRIPT_DIR/$archive_dir" -o "$car" > /dev/null 2> "$WORK/pack.err"
+}
+
 record() {
     # record <outcome: ok|bad> <label> <is_xfail> <detail-file>
     if [ "$3" = yes ]; then
@@ -106,8 +117,13 @@ run_case() {
     max_size=$(directive "$file" max-size)
     directive "$file" expect-stdout > "$WORK/want.out"
 
-    "$CALYNDA" build --target "$target" --gc "$gc" "$file" -o "$exe" \
-        > "$WORK/compile.out" 2>&1
+    if ! pack_archive "$file"; then
+        { printf 'could not pack the archive:\n'; cat "$WORK/pack.err"; } > "$detail"
+        record bad "$label" "$is_xfail" "$detail"
+        return
+    fi
+    "$CALYNDA" build --target "$target" --gc "$gc" ${car:+--archive} ${car:+"$car"} \
+        "$file" -o "$exe" > "$WORK/compile.out" 2>&1
     compile_status=$?
 
     if [ -n "$want_error" ]; then
@@ -177,7 +193,11 @@ assemble_case() {
     label="$name [$target, assemble only]"
     detail=$WORK/detail.txt
 
-    if ! "$CALYNDA" asm --target "$target" "$file" > "$WORK/$name.$target.s" 2> "$WORK/compile.out"; then
+    if ! pack_archive "$file"; then
+        { printf 'could not pack the archive:\n'; cat "$WORK/pack.err"; } > "$detail"
+        record bad "$label" no "$detail"
+    elif ! "$CALYNDA" asm --target "$target" ${car:+--archive} ${car:+"$car"} \
+            "$file" > "$WORK/$name.$target.s" 2> "$WORK/compile.out"; then
         { printf 'no assembly produced:\n'; cat "$WORK/compile.out"; } > "$detail"
         record bad "$label" no "$detail"
     elif ! clang --target="$target-linux-gnu" -c "$WORK/$name.$target.s" \

@@ -84,7 +84,7 @@ static HirExpression *hr_make_string_literal_expression(HirBuildContext *context
     }
 
     literal_expr->type =
-        (CheckedType){CHECKED_TYPE_VALUE, AST_PRIMITIVE_STRING, 0, NULL, NULL, 0, false};
+        (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_STRING };
     literal_expr->source_span = source_span;
     literal_expr->as.literal.kind = AST_LITERAL_STRING;
     literal_expr->as.literal.as.text = malloc(text_length + 3);
@@ -117,7 +117,7 @@ static HirExpression *hr_make_zero_integer_literal_expression(HirBuildContext *c
     }
 
     literal_expr->type =
-        (CheckedType){CHECKED_TYPE_VALUE, AST_PRIMITIVE_INT32, 0, NULL, NULL, 0, false};
+        (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_INT32 };
     literal_expr->source_span = source_span;
     literal_expr->as.literal.kind = AST_LITERAL_INTEGER;
     literal_expr->as.literal.as.text = ast_copy_text("0");
@@ -257,21 +257,21 @@ static bool hr_format_helper_type_text(const TypeCheckInfo *info,
 
     /* A function's type is recorded as its return type plus a flag; as a
      * value it is a function, which is also what an untyped one reports. */
-    if (info->is_callable && info->type.kind != CHECKED_TYPE_EXTERNAL) {
+    if (info->is_callable && hr_info_type(info).kind != CHECKED_TYPE_EXTERNAL) {
         written = (size_t)snprintf(buffer, buffer_size, "function");
         return written < buffer_size;
     }
 
     /* A `num` value is an integer widened to 64 bits. */
-    if (info->type.kind == CHECKED_TYPE_NAMED && info->type.name &&
-        info->type.array_depth == 0 && calynda_builtin_is_constraint_type(info->type.name)) {
+    if (hr_info_type(info).kind == CHECKED_TYPE_NAMED && hr_info_type(info).name &&
+        hr_info_type(info).array_depth == 0 && calynda_builtin_is_constraint_type(hr_info_type(info).name)) {
         written = (size_t)snprintf(buffer, buffer_size, "int64");
         return written < buffer_size;
     }
 
-    if (info->type.kind == CHECKED_TYPE_NAMED &&
-        info->type.name &&
-        info->type.generic_arg_count == 1 &&
+    if (hr_info_type(info).kind == CHECKED_TYPE_NAMED &&
+        hr_info_type(info).name &&
+        hr_info_type(info).generic_arg_count == 1 &&
         info->has_first_generic_arg) {
         char generic_text[64];
         size_t i;
@@ -285,13 +285,13 @@ static bool hr_format_helper_type_text(const TypeCheckInfo *info,
         written = (size_t)snprintf(buffer,
                                    buffer_size,
                                    "%s<%s>",
-                                   info->type.name,
+                                   hr_info_type(info).name,
                                    generic_text);
         if (written >= buffer_size) {
             return false;
         }
 
-        for (i = 0; i < info->type.array_depth; i++) {
+        for (i = 0; i < hr_info_type(info).array_depth; i++) {
             written += (size_t)snprintf(buffer + written,
                                         buffer_size - written,
                                         "[]");
@@ -303,12 +303,12 @@ static bool hr_format_helper_type_text(const TypeCheckInfo *info,
     }
 
     /* The untyped array is written arr<?> in source, so report it that way. */
-    if (info->type.kind == CHECKED_TYPE_NAMED && info->type.name &&
-        strcmp(info->type.name, "arr") == 0 && info->type.array_depth == 0) {
+    if (hr_info_type(info).kind == CHECKED_TYPE_NAMED && hr_info_type(info).name &&
+        strcmp(hr_info_type(info).name, "arr") == 0 && hr_info_type(info).array_depth == 0) {
         return (size_t)snprintf(buffer, buffer_size, "arr<?>") < buffer_size;
     }
 
-    return checked_type_to_string(info->type, buffer, buffer_size);
+    return checked_type_to_string(hr_info_type(info), buffer, buffer_size);
 }
 
 static bool hr_is_builtin_type_query_call(HirBuildContext *context,
@@ -502,7 +502,7 @@ static HirExpression *hr_lower_builtin_sequence_call(HirBuildContext *context,
         return NULL;
     }
 
-    argument_type = argument_info->type;
+    argument_type = hr_info_type(argument_info);
     argument = hr_lower_expression(context, argument_expression);
     if (!argument) {
         return NULL;
@@ -524,7 +524,7 @@ static HirExpression *hr_lower_builtin_sequence_call(HirBuildContext *context,
 
             index_expr = hr_make_index_expression(context,
                                                   expression,
-                                                  info->type,
+                                                  hr_info_type(info),
                                                   argument,
                                                   zero);
             if (!index_expr) {
@@ -540,7 +540,7 @@ static HirExpression *hr_lower_builtin_sequence_call(HirBuildContext *context,
         return hr_make_helper_call(context,
                                    expression,
                                    "__calynda_rt_string_cdr",
-                                   info->type,
+                                   hr_info_type(info),
                                    arguments,
                                    1);
     }
@@ -551,7 +551,7 @@ static HirExpression *hr_lower_builtin_sequence_call(HirBuildContext *context,
                                strcmp(builtin_name, "car") == 0
                                    ? "__calynda_rt_array_car"
                                    : "__calynda_rt_array_cdr",
-                               info->type,
+                               hr_info_type(info),
                                arguments,
                                1);
 }
@@ -614,7 +614,7 @@ static bool hr_is_builtin_thread_or_mutex_call(HirBuildContext *context,
     if (!target_info) {
         return false;
     }
-    target_type = target_info->type;
+    target_type = hr_info_type(target_info);
 
     /* Thread methods */
     if (target_type.kind == CHECKED_TYPE_NAMED && target_type.name &&
@@ -728,13 +728,7 @@ static HirExpression *hr_wrap_in_string_conversion(HirBuildContext *context,
                                                    const AstExpression *expression,
                                                    HirExpression *inner) {
     HirExpression *cast_expr;
-    CheckedType string_type = (CheckedType){CHECKED_TYPE_VALUE,
-                                            AST_PRIMITIVE_STRING,
-                                            0,
-                                            NULL,
-                                            NULL,
-                                            0,
-                                            false};
+    CheckedType string_type = (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_STRING };
 
     if (inner->type.kind == CHECKED_TYPE_VALUE &&
         inner->type.primitive == AST_PRIMITIVE_STRING &&
@@ -853,7 +847,7 @@ static bool hr_try_lower_freestanding_import_member_call(HirBuildContext *contex
         *lowered_out = hr_make_helper_call(context,
                                            expression,
                                            helper_name,
-                                           info->type,
+                                           hr_info_type(info),
                                            NULL,
                                            0);
         return true;
@@ -879,7 +873,7 @@ static bool hr_try_lower_freestanding_import_member_call(HirBuildContext *contex
     *lowered_out = hr_make_helper_call(context,
                                        expression,
                                        helper_name,
-                                       info->type,
+                                       hr_info_type(info),
                                        arguments,
                                        1);
     return true;
@@ -920,7 +914,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
             return hr_make_helper_call(context,
                                        expression,
                                        "__calynda_rt_fence",
-                                       info->type,
+                                       hr_info_type(info),
                                        NULL,
                                        0);
         }
@@ -939,7 +933,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
             return hr_make_helper_call(context,
                                        expression,
                                        cache_helper_name,
-                                       info->type,
+                                       hr_info_type(info),
                                        arguments,
                                        expression->as.call.arguments.count);
         }
@@ -1004,7 +998,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
             return hr_make_helper_call(context,
                                        expression,
                                        helper_name,
-                                       info->type,
+                                       hr_info_type(info),
                                        arguments,
                                        lowered_argument_count);
         }
@@ -1025,16 +1019,16 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
         if (!argument) {
             return NULL;
         }
-        if (info->type.kind == CHECKED_TYPE_NAMED &&
-            info->type.name &&
-            strcmp(info->type.name, "Future") == 0) {
+        if (hr_info_type(info).kind == CHECKED_TYPE_NAMED &&
+            hr_info_type(info).name &&
+            strcmp(hr_info_type(info).name, "Future") == 0) {
             helper_name = "__calynda_rt_future_spawn";
         }
         arguments[0] = argument;
         return hr_make_helper_call(context,
                                    expression,
                                    helper_name,
-                                   info->type,
+                                   hr_info_type(info),
                                    arguments,
                                    1);
     }
@@ -1043,7 +1037,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
         return hr_make_helper_call(context,
                                    expression,
                                    "__calynda_rt_mutex_new",
-                                   info->type,
+                                   hr_info_type(info),
                                    NULL,
                                    0);
     }
@@ -1060,7 +1054,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
         return hr_make_helper_call(context,
                                    expression,
                                    "__calynda_rt_atomic_new",
-                                   info->type,
+                                   hr_info_type(info),
                                     arguments,
                                     1);
     }
@@ -1106,7 +1100,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
                 return hr_make_helper_call(context,
                                            expression,
                                            helper_name,
-                                           info->type,
+                                           hr_info_type(info),
                                            arguments,
                                            2);
             }
@@ -1114,7 +1108,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
             return hr_make_helper_call(context,
                                        expression,
                                        helper_name,
-                                       info->type,
+                                       hr_info_type(info),
                                        arguments,
                                        1);
         }
@@ -1186,7 +1180,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
         return NULL;
     }
 
-    hir_expression->type = info->type;
+    hir_expression->type = hr_info_type(info);
     hir_expression->is_callable = info->is_callable;
     hir_expression->source_span = expression->source_span;
     if (info->is_callable &&
@@ -1239,7 +1233,7 @@ HirExpression *hr_lower_expression(HirBuildContext *context,
         break;
 
     case AST_EXPR_CAST:
-        hir_expression->as.cast.target_type = info->type;
+        hir_expression->as.cast.target_type = hr_info_type(info);
         hir_expression->as.cast.expression = hr_lower_expression(context,
                                                                  expression->as.cast.expression);
         break;

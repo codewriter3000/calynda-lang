@@ -277,6 +277,11 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                 return NULL;
             }
 
+            if (!tc_check_lambda_for_function_type(checker,
+                                                   expression->as.assignment.value,
+                                                   tc_type_check_source_type(target_info))) {
+                return NULL;
+            }
             value_info = tc_check_expression(checker, expression->as.assignment.value);
             if (!value_info) {
                 return NULL;
@@ -326,6 +331,13 @@ const TypeCheckInfo *tc_check_expression(TypeChecker *checker,
                                 &target_symbol->declaration_span,
                                 "Cannot assign to final symbol '%s'.",
                                 target_symbol->name ? target_symbol->name : "<anonymous>");
+                return NULL;
+            }
+
+            if (!tc_check_function_declaration_not_replaced(checker,
+                                                            expression->as.assignment.target,
+                                                            target_symbol,
+                                                            "assign to")) {
                 return NULL;
             }
 

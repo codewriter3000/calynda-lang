@@ -24,6 +24,7 @@ typedef struct {
     AstSourceSpan    owner_span;
     AstSourceSpan    related_span;
     bool             has_related_span;
+    const AstExpression *lambda; /* the lambda whose body this is, if any */
 } BlockContext;
 
 /* type_checker_names.c */
@@ -41,7 +42,10 @@ CheckedType tc_checked_type_value(AstPrimitiveType primitive, size_t array_depth
 CheckedType tc_checked_type_named(const char *name, size_t generic_arg_count,
                                   size_t array_depth);
 CheckedType tc_checked_type_type_param(const char *name);
-CheckedType tc_checked_type_function(size_t param_count);
+CheckedType tc_checked_type_function(TypeChecker *checker,
+                                     const AstParameterList *parameters,
+                                     CheckedType return_type);
+bool tc_checked_type_is_function(CheckedType type);
 bool tc_allocate_owned_array_extents(TypeChecker *checker,
                                      size_t count,
                                      ArrayExtent **array_extents_out);
@@ -130,7 +134,8 @@ bool tc_merge_types_for_inference(CheckedType left, CheckedType right,
 bool tc_merge_return_types(CheckedType left, CheckedType right,
                            CheckedType *merged);
 TypeCheckInfo tc_type_check_info_make(CheckedType type);
-TypeCheckInfo tc_type_check_info_make_callable(CheckedType return_type,
+TypeCheckInfo tc_type_check_info_make_callable(TypeChecker *checker,
+                                               CheckedType return_type,
                                                const AstParameterList *parameters);
 TypeCheckInfo tc_type_check_info_make_external_value(void);
 TypeCheckInfo tc_type_check_info_make_external_callable(void);
@@ -199,6 +204,22 @@ bool tc_resolve_parameters_in_scope(TypeChecker *checker,
                                     const Scope *scope);
 bool tc_check_parameter_defaults(TypeChecker *checker,
                                  const AstParameterList *parameters);
+bool tc_report_lambda_declared_with_own_type(TypeChecker *checker,
+                                             const AstExpression *lambda,
+                                             CheckedType declared_type,
+                                             CheckedType produced_type,
+                                             AstSourceSpan span,
+                                             const AstSourceSpan *related_span);
+bool tc_check_lambda_for_function_type(TypeChecker *checker,
+                                       const AstExpression *expression,
+                                       CheckedType expected_type);
+const AstExpression *tc_symbol_lambda_declaration(const Symbol *symbol);
+bool tc_callee_names_function_declaration(const TypeChecker *checker,
+                                          const AstExpression *callee);
+bool tc_check_function_declaration_not_replaced(TypeChecker *checker,
+                                                const AstExpression *target,
+                                                const Symbol *target_symbol,
+                                                const char *action);
 const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
                                                 const AstExpression *expression,
                                                 const CheckedType *expected_return_type,

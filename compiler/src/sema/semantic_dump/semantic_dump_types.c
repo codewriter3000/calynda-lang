@@ -14,6 +14,13 @@ bool sd_append_ast_type(SemanticDumpBuilder *builder,
     }
 
     switch (type->kind) {
+    case AST_TYPE_FUNCTION: {
+        char *text = ast_type_to_string(type);
+        bool ok = text && calynda_text_append(builder, text);
+
+        free(text);
+        return ok;
+    }
     case AST_TYPE_VOID:
         if (!calynda_text_append(builder, "void")) {
             return false;
@@ -138,9 +145,10 @@ bool sd_append_checked_type(SemanticDumpBuilder *builder, CheckedType type) {
     case CHECKED_TYPE_TYPE_PARAM:
         return calynda_text_append(builder, type.name ? type.name : "?");
     case CHECKED_TYPE_FUNCTION: {
-        char func_buf[32];
-        snprintf(func_buf, sizeof(func_buf), "<function(%zu)>", type.generic_arg_count);
-        return calynda_text_append(builder, func_buf);
+        char function_text[256];
+
+        return checked_type_to_string(type, function_text, sizeof(function_text)) &&
+               calynda_text_append(builder, function_text);
     }
     }
 
@@ -158,7 +166,14 @@ bool sd_append_effective_symbol_type(SemanticDumpBuilder *builder,
 
     info = checker ? type_checker_get_symbol_info(checker, symbol) : NULL;
     if (info) {
-        return sd_append_checked_type(builder, info->type);
+        /* A function is listed by what it returns; its parameters follow
+         * as callable=(...). */
+        return sd_append_checked_type(builder,
+                                      info->is_callable &&
+                                              info->type.kind == CHECKED_TYPE_FUNCTION &&
+                                              info->type.array_depth == 0
+                                          ? info->callable_return_type
+                                          : info->type);
     }
 
     if (symbol->kind == SYMBOL_KIND_PACKAGE || symbol->kind == SYMBOL_KIND_IMPORT) {

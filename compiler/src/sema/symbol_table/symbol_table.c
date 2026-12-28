@@ -151,3 +151,10 @@ bool symbol_table_format_unresolved_identifier(const UnresolvedIdentifier *unres
 
     return snprintf(buffer, buffer_size, "Unresolved identifier '%s'.", name) >= 0;
 }
+
+bool symbol_table_cleanup_uses_builtin_free(const SymbolTable *table,
+                                            const AstExpression *memory_operation) {
+    const AstExpression *free_argument = ast_cleanup_free_argument(memory_operation);
+
+    return free_argument && !symbol_table_resolve_identifier(table, free_argument);
+}

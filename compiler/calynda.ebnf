@@ -172,6 +172,41 @@ Type
     | "ptr" "<" Type "," "checked" ">"                         (* bounds-checked typed pointer *)
     | "mmio" GenericArgs                                       (* volatile device register *)
     | "void"
+    | FunctionType
+    | "(" FunctionType ")" ArrayDimension { ArrayDimension }   (* array of functions *)
+    ;
+
+(* The type of a function: its parameter types, then what it        *)
+(* returns. It is written like a lambda without the parameter       *)
+(* names, and "->" groups to the right, so                          *)
+(*   (int32) -> (int32) -> int32                                    *)
+(* takes an int32 and returns an (int32) -> int32.                  *)
+(* Examples:                                                        *)
+(*   (int32, int32) -> int32 pick = add;                            *)
+(*   int32 apply = ((int32) -> int32 f, int32 x) -> f(x);           *)
+(*   type Handler = (string) -> void;                               *)
+(*   ((int32) -> int32)[] table = [inc, dec];                       *)
+(* Two function types are the same type when their parameter types  *)
+(* and return types are the same.                                   *)
+(* Semantic note: a binding whose initializer is a lambda is        *)
+(* declared with the type the lambda returns, so                    *)
+(*   int32 inc = (int32 x) -> x + 1;                                *)
+(* declares inc as an (int32) -> int32. A variable given an existing *)
+(* function may be declared the same way, or with the function type *)
+(* or var; all three make held an (int32) -> int32:                 *)
+(*   int32 held = inc;                                              *)
+(*   (int32) -> int32 held = inc;                                   *)
+(*   var held = inc;                                                *)
+(* Default arguments are filled in only when a function is called   *)
+(* by the name it was declared with; a call through a variable      *)
+(* gives every argument. A top-level function cannot be assigned.   *)
+FunctionType
+    = "(" [ FunctionTypeParameter { "," FunctionTypeParameter } ] ")" "->" Type
+    ;
+
+FunctionTypeParameter
+    = Type [ "..." ]                                           (* "..." on the last one only *)
+    | "var"                                                    (* untyped parameter *)
     ;
 
 PrimitiveType
@@ -315,8 +350,11 @@ LambdaExpression
     | "manual" "(" [ ParameterList ] ")" "->" Block
     ;
 
+(* The body may itself be a lambda: (int32 n) -> (int32 x) -> x + n *)
+(* is a function that returns a function.                           *)
 LambdaBody
     = Block
+    | LambdaExpression
     | AssignmentExpression
     ;
 
@@ -339,8 +377,9 @@ Parameter
 
 (* --- Assignment (right-associative) ----------------------------- *)
 
+(* The value assigned may be a lambda: handler = (int32 x) -> x + 1 *)
 AssignmentExpression
-    = TernaryExpression [ AssignmentOperator AssignmentExpression ]
+    = TernaryExpression [ AssignmentOperator ( LambdaExpression | AssignmentExpression ) ]
     ;
 
 AssignmentOperator
@@ -351,7 +390,7 @@ AssignmentOperator
 (* --- Ternary (right-associative) -------------------------------- *)
 
 TernaryExpression
-    = LogicalOrExpression [ "?" Expression ":" TernaryExpression ]
+    = LogicalOrExpression [ "?" Expression ":" ( LambdaExpression | TernaryExpression ) ]
     ;
 
 (* --- Logical OR ------------------------------------------------- *)
@@ -495,6 +534,8 @@ PrimaryExpression
 (* take 1 argument. cleanup(value, fn), calloc(count, size),        *)
 (* realloc(addr, size), offset(ptr, n), store(ptr, val) take 2.     *)
 (* cleanup returns its first argument. free and store return void.  *)
+(* cleanup's second argument is a function taking the value, or the *)
+(* word free on its own: cleanup(pointer, free).                    *)
 (* These ten names are special only when followed by "(": `offset`  *)
 (* on its own, or after ".", is an ordinary identifier.             *)
 MemoryOpExpression
@@ -506,7 +547,7 @@ MemoryOpExpression
     | "addr"    "(" Expression ")"
     | "offset"  "(" Expression "," Expression ")"
     | "store"   "(" Expression "," Expression ")"
-    | "cleanup" "(" Expression "," Expression ")"
+    | "cleanup" "(" Expression "," ( Expression | "free" ) ")"
     | "stackalloc" "(" Expression ")"
     ;
 

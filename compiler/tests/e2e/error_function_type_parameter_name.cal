@@ -1,0 +1,4 @@
+// A function type lists types only.
+// expect-error: A function type lists parameter types only
+int32 apply = ((int32 x) -> int32 f, int32 v) -> f(v);
+start -> 0;

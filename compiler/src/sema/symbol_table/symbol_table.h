@@ -158,6 +158,10 @@ const OverloadSet *symbol_table_lookup_overload_set(const SymbolTable *table,
                                                     const char *name);
 const Symbol *symbol_table_resolve_identifier(const SymbolTable *table,
                                               const AstExpression *identifier);
+/* True for `cleanup(pointer, free)` where free is the built-in, which is
+ * the case unless the program declares its own `free`. */
+bool symbol_table_cleanup_uses_builtin_free(const SymbolTable *table,
+                                            const AstExpression *memory_operation);
 const OverloadSet *symbol_table_resolve_overload_set(const SymbolTable *table,
                                                      const AstExpression *identifier);
 const SymbolResolution *symbol_table_find_resolution(const SymbolTable *table,

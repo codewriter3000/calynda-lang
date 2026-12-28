@@ -12,10 +12,10 @@ static const AstExpression *hr_strip_grouping_expression(const AstExpression *ex
 
 static CheckedType hr_type_check_source_type(const TypeCheckInfo *info) {
     if (!info) {
-        return (CheckedType){ CHECKED_TYPE_INVALID, 0, 0, NULL, NULL, 0, false };
+        return (CheckedType){ .kind = CHECKED_TYPE_INVALID };
     }
 
-    return info->is_callable ? info->callable_return_type : info->type;
+    return info->is_callable ? info->callable_return_type : hr_info_type(info);
 }
 
 static bool hr_checked_type_is_string(CheckedType type) {
@@ -76,13 +76,7 @@ static HirExpression *hr_make_template_string_literal(HirBuildContext *context,
     *cursor++ = '"';
     *cursor = '\0';
 
-    literal_expr->type = (CheckedType){CHECKED_TYPE_VALUE,
-                                       AST_PRIMITIVE_STRING,
-                                       0,
-                                       NULL,
-                                       NULL,
-                                       0,
-                                       false};
+    literal_expr->type = (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_STRING };
     literal_expr->source_span = expression->source_span;
     literal_expr->as.literal.kind = AST_LITERAL_STRING;
     literal_expr->as.literal.as.text = joined;
@@ -159,13 +153,7 @@ static HirExpression *hr_make_string_cast_expression(HirBuildContext *context,
         return NULL;
     }
 
-    string_type = (CheckedType){CHECKED_TYPE_VALUE,
-                                AST_PRIMITIVE_STRING,
-                                0,
-                                NULL,
-                                NULL,
-                                0,
-                                false};
+    string_type = (CheckedType){ .kind = CHECKED_TYPE_VALUE, .primitive = AST_PRIMITIVE_STRING };
     cast_expr = hr_expression_new(HIR_EXPR_CAST);
     if (!cast_expr) {
         hir_expression_free(inner);
@@ -529,7 +517,7 @@ HirExpression *hr_lower_expr_complex(HirBuildContext *context,
             hir_expression->as.symbol.symbol = symbol;
             hir_expression->as.symbol.name = ast_copy_text(expression->as.identifier);
             hir_expression->as.symbol.kind = symbol->kind;
-            hir_expression->as.symbol.type = info->type;
+            hir_expression->as.symbol.type = hr_info_type(info);
             hir_expression->as.symbol.source_span = expression->source_span;
             if (!hir_expression->as.symbol.name) {
                 hir_expression_free(hir_expression);
@@ -688,10 +676,10 @@ HirExpression *hr_lower_expr_complex(HirBuildContext *context,
                 expression->as.member.target);
 
             if (target_info &&
-                target_info->type.kind == CHECKED_TYPE_NAMED &&
-                target_info->type.array_depth == 0 &&
-                target_info->type.name != NULL &&
-                strcmp(target_info->type.name, "mmio") == 0 &&
+                hr_info_type(target_info).kind == CHECKED_TYPE_NAMED &&
+                hr_info_type(target_info).array_depth == 0 &&
+                hr_info_type(target_info).name != NULL &&
+                strcmp(hr_info_type(target_info).name, "mmio") == 0 &&
                 strcmp(expression->as.member.member, "value") == 0) {
                 hir_expression_free(hir_expression);
                 return hr_lower_mmio_value_expression(context, expression, info);

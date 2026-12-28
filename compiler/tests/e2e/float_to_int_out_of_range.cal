@@ -1,0 +1,47 @@
+// Converting a float to an integer truncates towards zero. A value beyond
+// either end of the 64-bit range takes that end and NaN becomes 0, on every
+// target and whether or not the value's type is known at compile time.
+// expect-stdout: 9223372036854775807
+// expect-stdout: -9223372036854775808
+// expect-stdout: 0
+// expect-stdout: 9223372036854775807
+// expect-stdout: -9223372036854775808
+// expect-stdout: -2
+// expect-stdout: 18446744073709551615
+// expect-stdout: 0
+// expect-stdout: 0
+// expect-stdout: 9223372036854775808
+// expect-stdout: 18446744073709551615
+// expect-stdout: -1294967296
+// expect-stdout: 251
+// expect-stdout: 9223372036854775807
+// expect-stdout: 0
+import io.stdlib;
+int64 toSigned = (float64 f) -> int64(f);
+uint64 toUnsigned = (float64 f) -> uint64(f);
+int32 toInt32 = (float64 f) -> int32(f);
+uint8 toUint8 = (float64 f) -> uint8(f);
+start -> {
+    float64 zero = 0.0;
+    float64 nan = zero / zero;
+    float64 infinity = 1.0 / zero;
+    stdlib.print(toSigned(1.0e30));
+    stdlib.print(toSigned(-1.0e30));
+    stdlib.print(toSigned(nan));
+    stdlib.print(toSigned(infinity));
+    stdlib.print(toSigned(-infinity));
+    stdlib.print(toSigned(-2.9));
+    stdlib.print(toUnsigned(1.0e30));
+    stdlib.print(toUnsigned(-5.0));
+    stdlib.print(toUnsigned(nan));
+    stdlib.print(toUnsigned(9223372036854775808.0));
+    stdlib.print(toUnsigned(infinity));
+    // A narrower target wraps the 64-bit result like any integer cast.
+    stdlib.print(toInt32(3.0e9));
+    stdlib.print(toUint8(-5.0));
+    var untyped = 1.0e30;
+    stdlib.print(int64(untyped));
+    var untypedNan = nan;
+    stdlib.print(int64(untypedNan));
+    return 0;
+};

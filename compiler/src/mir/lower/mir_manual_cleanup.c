@@ -1,15 +1,6 @@
 #include "mir_internal.h"
 #include <string.h>
 
-static bool mr_is_direct_cleanup_callee(const MirValue *callee) {
-    return callee && callee->kind == MIR_VALUE_GLOBAL && callee->as.global_name &&
-           (strncmp(callee->as.global_name, "__calynda_", 10) == 0 ||
-            strcmp(callee->as.global_name, "malloc") == 0 ||
-            strcmp(callee->as.global_name, "calloc") == 0 ||
-            strcmp(callee->as.global_name, "realloc") == 0 ||
-            strcmp(callee->as.global_name, "free") == 0);
-}
-
 static void mr_deferred_cleanup_free(MirDeferredCleanup *cleanup) {
     if (!cleanup) {
         return;
@@ -47,9 +38,16 @@ static bool mr_snapshot_cleanup_value(MirUnitBuildContext *context,
     snapshot->as.local_index = local_index;
     return true;
 }
+/*
+ * `callee_is_code` says the callee names code that is called directly: a
+ * runtime function such as free, or a top-level function. Any other callee
+ * is a function value, which is saved now so the call made when the block
+ * ends uses the value the name had here.
+ */
 bool mr_register_manual_cleanup(MirUnitBuildContext *context,
                                 const MirValue *argument,
                                 const MirValue *callee,
+                                bool callee_is_code,
                                 AstSourceSpan source_span,
                                 MirValue *captured_argument) {
     MirDeferredCleanup cleanup;
@@ -66,7 +64,7 @@ bool mr_register_manual_cleanup(MirUnitBuildContext *context,
                                    argument,
                                    source_span,
                                    &cleanup.argument) ||
-        !(mr_is_direct_cleanup_callee(callee)
+        !(callee_is_code
               ? mr_value_clone(context->build, callee, &cleanup.callee)
               : mr_snapshot_cleanup_value(context,
                                           "cleanup_fn",

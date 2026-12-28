@@ -1,0 +1,7 @@
+// A call through a function value is checked against its type.
+// expect-error: Argument 1 to call expects int32 but got string
+int32 inc = (int32 x) -> x + 1;
+start -> {
+    (int32) -> int32 held = inc;
+    return held("one");
+};

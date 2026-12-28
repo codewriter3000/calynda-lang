@@ -65,8 +65,8 @@ start -> my_add(2, 3);`,
 start(string[] args) -> {
     manual checked {
         ptr<int32> scratch = malloc(8);
-        // Runs when the manual block ends, on every path out of it.
-        cleanup(scratch, (ptr<int32> p) -> { free(p); });
+        // Freed when the manual block ends, on every path out of it.
+        cleanup(scratch, free);
         store(scratch, 42);
         int32 value = deref(scratch);
         stdlib.print(value);

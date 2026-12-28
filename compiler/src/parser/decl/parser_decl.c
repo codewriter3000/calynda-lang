@@ -84,8 +84,11 @@ bool parser_parse_lambda_body(Parser *parser, AstLambdaBody *body) {
         return true;
     }
 
+    /* The body may itself be a lambda: (int32 n) -> (int32 x) -> x + n. */
     body->kind = AST_LAMBDA_BODY_EXPRESSION;
-    body->as.expression = parse_assignment_expression(parser);
+    body->as.expression = looks_like_lambda_expression(parser)
+        ? parse_lambda_expression(parser)
+        : parse_assignment_expression(parser);
     return body->as.expression != NULL;
 }
 

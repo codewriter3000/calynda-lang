@@ -150,6 +150,14 @@ void ast_type_free(AstType *type) {
     free(type->name);
     free(type->dimensions);
     ast_generic_arg_list_free(&type->generic_args);
+    if (type->function_parameters) {
+        ast_parameter_list_free(type->function_parameters);
+        free(type->function_parameters);
+    }
+    if (type->function_return_type) {
+        ast_type_free(type->function_return_type);
+        free(type->function_return_type);
+    }
     memset(type, 0, sizeof(*type));
 }
 
@@ -361,4 +369,129 @@ size_t ast_memory_op_arity(AstMemoryOpKind kind) {
         break;
     }
     return 0;
+}
+
+/* ---- Types as text ---------------------------------------------------- */
+
+static bool ast_type_append_text(CalyndaText *text, const AstType *type,
+                                 size_t consumed_dimensions);
+
+static bool ast_function_type_append_text(CalyndaText *text, const AstType *type) {
+    size_t i;
+
+    if (!calynda_text_append_char(text, '(')) {
+        return false;
+    }
+    for (i = 0; type->function_parameters && i < type->function_parameters->count; i++) {
+        const AstParameter *parameter = &type->function_parameters->items[i];
+
+        if (i > 0 && !calynda_text_append(text, ", ")) {
+            return false;
+        }
+        if (parameter->is_untyped) {
+            if (!calynda_text_append(text, "var")) {
+                return false;
+            }
+        } else if (!ast_type_append_text(text, &parameter->type, 0) ||
+                   (parameter->is_varargs && !calynda_text_append(text, "..."))) {
+            return false;
+        }
+    }
+    return calynda_text_append(text, ") -> ") &&
+           ast_type_append_text(text, type->function_return_type, 0);
+}
+
+static bool ast_type_append_text(CalyndaText *text, const AstType *type,
+                                 size_t consumed_dimensions) {
+    const char *name = "?";
+    size_t i;
+
+    if (!type) {
+        return calynda_text_append(text, "?");
+    }
+    if (type->kind == AST_TYPE_FUNCTION) {
+        /* An array of functions needs the parentheses back. */
+        bool is_array = type->dimension_count > consumed_dimensions;
+
+        if ((is_array && !calynda_text_append_char(text, '(')) ||
+            !ast_function_type_append_text(text, type) ||
+            (is_array && !calynda_text_append_char(text, ')'))) {
+            return false;
+        }
+    } else {
+        switch (type->kind) {
+        case AST_TYPE_VOID:      name = "void"; break;
+        case AST_TYPE_PRIMITIVE: name = ast_primitive_type_name(type->primitive); break;
+        case AST_TYPE_ARR:       name = "arr"; break;
+        case AST_TYPE_PTR:       name = "ptr"; break;
+        case AST_TYPE_NAMED:     name = type->name ? type->name : "?"; break;
+        case AST_TYPE_THREAD:    name = "Thread"; break;
+        case AST_TYPE_MUTEX:     name = "Mutex"; break;
+        case AST_TYPE_FUTURE:    name = "Future"; break;
+        case AST_TYPE_ATOMIC:    name = "Atomic"; break;
+        case AST_TYPE_FUNCTION:  break;
+        }
+        if (!calynda_text_append(text, name)) {
+            return false;
+        }
+        if (type->generic_args.count > 0) {
+            if (!calynda_text_append_char(text, '<')) {
+                return false;
+            }
+            for (i = 0; i < type->generic_args.count; i++) {
+                if (i > 0 && !calynda_text_append(text, ", ")) {
+                    return false;
+                }
+                if (type->generic_args.items[i].kind == AST_GENERIC_ARG_WILDCARD
+                        ? !calynda_text_append_char(text, '?')
+                        : !ast_type_append_text(text, type->generic_args.items[i].type, 0)) {
+                    return false;
+                }
+            }
+            if (!calynda_text_append_char(text, '>')) {
+                return false;
+            }
+        }
+    }
+    for (i = consumed_dimensions; i < type->dimension_count; i++) {
+        if (type->dimensions[i].has_size && type->dimensions[i].size_literal
+                ? !calynda_text_appendf(text, "[%s]", type->dimensions[i].size_literal)
+                : !calynda_text_append(text, "[]")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+char *ast_type_slice_to_string(const AstType *type, size_t consumed_dimensions) {
+    CalyndaText text;
+
+    memset(&text, 0, sizeof(text));
+    if (!ast_type_append_text(&text, type, consumed_dimensions)) {
+        free(text.data);
+        return NULL;
+    }
+    return text.data ? text.data : ast_copy_text("");
+}
+
+char *ast_type_to_string(const AstType *type) {
+    return ast_type_slice_to_string(type, 0);
+}
+
+const AstExpression *ast_cleanup_free_argument(const AstExpression *memory_operation) {
+    const AstExpression *argument;
+
+    if (!memory_operation || memory_operation->kind != AST_EXPR_MEMORY_OP ||
+        memory_operation->as.memory_op.kind != AST_MEMORY_CLEANUP ||
+        memory_operation->as.memory_op.arguments.count != 2) {
+        return NULL;
+    }
+    argument = memory_operation->as.memory_op.arguments.items[1];
+    while (argument && argument->kind == AST_EXPR_GROUPING) {
+        argument = argument->as.grouping.inner;
+    }
+    return argument && argument->kind == AST_EXPR_IDENTIFIER &&
+           argument->as.identifier && strcmp(argument->as.identifier, "free") == 0
+        ? argument
+        : NULL;
 }

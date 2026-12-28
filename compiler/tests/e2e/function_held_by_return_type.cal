@@ -1,0 +1,57 @@
+// A variable can hold a function when it is declared with what the function
+// returns, the way the function itself is declared.
+// expect-stdout: 2 0
+// expect-stdout: 12 41
+// expect-stdout: 5 [4, 5]
+// expect-stdout: shown 9
+// expect-stdout: function <function>
+// expect-stdout: 11 9 9
+// expect-stdout: 42
+// expect-stdout: 3 12
+import io.stdlib;
+
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+int32 add = (int32 a, int32 b) -> a + b;
+int32[] pair = (int32 a) -> [a, a + 1];
+void show = (int32 v) -> stdlib.print(`shown ${v}`);
+int32 withDefault = (int32 a, int32 b = 10) -> a + b;
+int32 times = (int32 a, int32 b = 500) -> a * b;
+int32 apply = ((int32) -> int32 f, int32 x) -> f(x);
+
+// A top-level variable holding a function, changed by another function.
+int32 current = inc;
+void flip = () -> { current = dec; };
+int32 viaCurrent = (int32 v) -> current(v);
+final int32 fixed = inc;
+
+start -> {
+    int32 held = inc;
+    int32 first = held(1);
+    held = dec;
+    stdlib.print(`${first} ${held(1)}`);
+
+    held = inc;
+    stdlib.print(`${apply(held, 11)} ${apply(dec, 42)}`);
+
+    int32 plus = add;
+    int32[] make = pair;
+    stdlib.print(`${plus(2, 3)} ${make(4)}`);
+
+    void out = show;
+    out(9);
+
+    stdlib.print(`${typeof(held)} ${held}`);
+
+    int32 before = current(10);
+    flip();
+    stdlib.print(`${before} ${current(10)} ${viaCurrent(10)}`);
+    stdlib.print(fixed(41));
+
+    // Every argument is given: the variable may hold either function.
+    int32 chosen = withDefault;
+    int32 sum = chosen(1, 2);
+    chosen = times;
+    stdlib.print(`${sum} ${chosen(3, 4)}`);
+    return 0;
+};

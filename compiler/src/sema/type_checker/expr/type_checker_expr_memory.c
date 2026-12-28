@@ -46,6 +46,7 @@ static bool tc_memory_op_allows_pointer_argument(const AstExpression *expression
         expression->as.memory_op.kind == AST_MEMORY_OFFSET ||
         expression->as.memory_op.kind == AST_MEMORY_STORE ||
         expression->as.memory_op.kind == AST_MEMORY_FREE ||
+        expression->as.memory_op.kind == AST_MEMORY_REALLOC ||
         expression->as.memory_op.kind == AST_MEMORY_CLEANUP;
 }
 
@@ -128,9 +129,16 @@ const TypeCheckInfo *tc_check_memory_operation_expression(TypeChecker *checker,
          argument_index++) {
         const AstExpression *argument_expression =
             expression->as.memory_op.arguments.items[argument_index];
-        const TypeCheckInfo *argument_info = tc_check_expression(checker, argument_expression);
+        const TypeCheckInfo *argument_info;
         CheckedType argument_type;
 
+        if (argument_index == 1 &&
+            symbol_table_cleanup_uses_builtin_free(checker->symbols, expression)) {
+            /* cleanup(pointer, free): free is the built-in, which is not a
+             * value on its own anywhere else. */
+            continue;
+        }
+        argument_info = tc_check_expression(checker, argument_expression);
         if (!argument_info) {
             return NULL;
         }
@@ -196,7 +204,10 @@ const TypeCheckInfo *tc_check_memory_operation_expression(TypeChecker *checker,
         info = tc_type_check_info_make(tc_checked_type_void());
     } else if (expression->as.memory_op.kind == AST_MEMORY_CLEANUP) {
         info = tc_type_check_info_make(first_argument_type);
-    } else if (expression->as.memory_op.kind == AST_MEMORY_OFFSET) {
+    } else if (expression->as.memory_op.kind == AST_MEMORY_OFFSET ||
+               (expression->as.memory_op.kind == AST_MEMORY_REALLOC &&
+                first_argument_type.kind == CHECKED_TYPE_NAMED)) {
+        /* Moving or resizing a ptr<T> gives a ptr<T>. */
         info = tc_type_check_info_make(first_argument_type);
         if (has_first_element_type) {
             tc_type_check_info_set_first_generic_arg(&info, first_element_type);

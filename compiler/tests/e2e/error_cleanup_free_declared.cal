@@ -1,0 +1,9 @@
+// free in cleanup(pointer, free) is the built-in, as it is in free(pointer).
+// expect-error: 'free' in cleanup(...) is the builtin memory operation
+void free = (int64 p) -> { };
+start -> {
+    manual {
+        int64 p = cleanup(malloc(8), free);
+    };
+    return 0;
+};

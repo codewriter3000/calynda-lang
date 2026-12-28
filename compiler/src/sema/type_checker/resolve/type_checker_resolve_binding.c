@@ -102,7 +102,7 @@ const TypeCheckInfo *tc_resolve_symbol_info(TypeChecker *checker,
                     return NULL;
                 }
 
-                entry->info = tc_type_check_info_make_callable(
+                entry->info = tc_type_check_info_make_callable(checker, 
                     provisional_return_type,
                     &binding_decl->initializer->as.lambda.parameters);
                 if (binding_decl->declared_type.dimension_count > 0) {
@@ -178,7 +178,7 @@ const TypeCheckInfo *tc_resolve_symbol_info(TypeChecker *checker,
             entry->is_resolving = false;
             return NULL;
         }
-        resolved_info = tc_type_check_info_make_callable(return_type,
+        resolved_info = tc_type_check_info_make_callable(checker, return_type,
                                                          parameters);
         if (return_type_ast->dimension_count > 0) {
             resolved_info.callable_return_array_shape_type = return_type_ast;
@@ -284,6 +284,7 @@ bool tc_resolve_binding_symbol(TypeChecker *checker,
     char target_text[64];
     CheckedType target_generic_arg;
     CheckedType source_generic_arg;
+    const AstExpression *lambda_initializer;
     bool has_target_generic_arg = false;
     bool has_source_generic_arg = false;
 
@@ -366,13 +367,32 @@ bool tc_resolve_binding_symbol(TypeChecker *checker,
         return true;
     }
 
-    if (initializer && initializer->kind == AST_EXPR_LAMBDA) {
+    lambda_initializer = initializer;
+    while (lambda_initializer && lambda_initializer->kind == AST_EXPR_GROUPING) {
+        lambda_initializer = lambda_initializer->as.grouping.inner;
+    }
+    if (lambda_initializer && lambda_initializer->kind == AST_EXPR_LAMBDA) {
+        /*
+         * `int32 add = (int32 a, int32 b) -> a + b;` declares a function:
+         * the type written is what it returns, and the lambda's body has
+         * just been checked against it. The binding's own type is the
+         * function type, (int32, int32) -> int32.
+         */
         initializer_info = tc_check_lambda_expression(checker,
-                                                      initializer,
+                                                      lambda_initializer,
                                                       &target_type,
                                                       declared_type,
                                                       &symbol->declaration_span,
                                                       false);
+        if (!initializer_info ||
+            (lambda_initializer != initializer && !tc_check_expression(checker, initializer))) {
+            return false;
+        }
+        *info = *initializer_info;
+        if (has_target_generic_arg) {
+            tc_type_check_info_set_first_generic_arg(info, target_generic_arg);
+        }
+        return true;
     } else if (tc_checked_type_is_hetero_array(target_type) &&
                initializer && initializer->kind == AST_EXPR_ARRAY_LITERAL) {
         initializer_info = tc_check_hetero_array_literal(checker, initializer);
@@ -408,6 +428,24 @@ bool tc_resolve_binding_symbol(TypeChecker *checker,
                                             symbol->name ? symbol->name : "<anonymous>")) {
         return false;
     }
+    if (tc_checked_type_is_function(source_type) &&
+        !tc_checked_type_assignable(target_type, source_type)) {
+        /*
+         * `int32 held = inc;` names a function the way `int32 inc = (int32
+         * x) -> x + 1;` declares one: by what it returns. The binding's type
+         * is the function's type, (int32) -> int32, as it would be with
+         * `var held = inc;`. The function is not converted, so the declared
+         * type has to be exactly what it returns.
+         */
+        CheckedType returned = source_type.function->return_type;
+
+        if (tc_checked_type_equals(target_type, returned) ||
+            (target_type.array_depth > 0 && returned.array_depth > 0 &&
+             tc_checked_type_assignable(target_type, returned))) {
+            *info = *initializer_info;
+            return true;
+        }
+    }
     if (!(initializer_info->is_callable && source_type.kind == CHECKED_TYPE_EXTERNAL) &&
         !tc_checked_type_assignable(target_type, source_type)) {
         checked_type_to_string(source_type, source_text, sizeof(source_text));
@@ -416,6 +454,28 @@ bool tc_resolve_binding_symbol(TypeChecker *checker,
                                          target_text,
                                          sizeof(target_text))) {
             checked_type_to_string(target_type, target_text, sizeof(target_text));
+        }
+        if (tc_checked_type_is_function(source_type)) {
+            char returned_text[128];
+
+            /* A function, but not one that returns the declared type. */
+            checked_type_to_string(source_type.function->return_type,
+                                   returned_text, sizeof(returned_text));
+            tc_set_error_at(checker,
+                            initializer ? initializer->source_span : symbol->declaration_span,
+                            &symbol->declaration_span,
+                            "%s '%s' is declared as %s but is given a function of type %s, which returns %s. Declare it as '%s %s', '%s %s' or 'var %s'; to call the function, add the arguments.",
+                            symbol_kind_name(symbol->kind),
+                            symbol->name ? symbol->name : "<anonymous>",
+                            target_text,
+                            source_text,
+                            returned_text,
+                            returned_text,
+                            symbol->name ? symbol->name : "name",
+                            source_text,
+                            symbol->name ? symbol->name : "name",
+                            symbol->name ? symbol->name : "name");
+            return false;
         }
         tc_set_error_at(checker,
                         initializer ? initializer->source_span : symbol->declaration_span,
@@ -466,6 +526,13 @@ bool tc_resolve_binding_symbol(TypeChecker *checker,
                                                     symbol,
                                                     declared_type,
                                                     target_type);
+    }
+
+    if (tc_checked_type_is_function(target_type)) {
+        /* A variable of function type holds whatever function it was
+         * given: it is called by the declared type. */
+        *info = tc_type_check_info_make(target_type);
+        return true;
     }
 
     *info = *initializer_info;

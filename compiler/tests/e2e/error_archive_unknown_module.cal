@@ -1,0 +1,6 @@
+// A misspelled import is reported at the import, with --archive too.
+// archive: packages/shapes
+// expect-error: error_archive_unknown_module.cal:5:20: semantic error: Unknown module 'com.example.shape'.
+import com.example.shape;
+
+start -> 0;

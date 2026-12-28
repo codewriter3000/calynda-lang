@@ -55,7 +55,8 @@ bool tc_check_array_literal(TypeChecker *checker,
         }
     }
 
-    if (element_type.kind != CHECKED_TYPE_VALUE) {
+    if (element_type.kind != CHECKED_TYPE_VALUE &&
+        element_type.kind != CHECKED_TYPE_FUNCTION) {
         tc_set_error_at(checker, expression->source_span, NULL,
                         "Array literal element type cannot be inferred from external values.");
         return false;

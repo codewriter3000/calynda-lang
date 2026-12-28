@@ -38,6 +38,15 @@ void ast_type_init_mutex(AstType *type);
 void ast_type_init_future(AstType *type);
 void ast_type_init_atomic(AstType *type);
 void ast_type_free(AstType *type);
+/* For `cleanup(pointer, free)`, the `free` identifier; NULL for any other
+ * expression. Whether it means the built-in depends on the program not
+ * declaring a `free` of its own: see symbol_table_cleanup_uses_builtin_free. */
+const AstExpression *ast_cleanup_free_argument(const AstExpression *memory_operation);
+/* A type as it is written in source, such as "int32[]", "ptr<int8>" or
+ * "(int32, string) -> bool". The slice form leaves out the first
+ * `consumed_dimensions` array dimensions. The caller frees the result. */
+char *ast_type_to_string(const AstType *type);
+char *ast_type_slice_to_string(const AstType *type, size_t consumed_dimensions);
 bool ast_type_add_dimension(AstType *type, bool has_size, const char *size_literal);
 bool ast_type_add_generic_arg(AstType *type, AstGenericArg *arg);
 void ast_generic_arg_list_free(AstGenericArgList *list);

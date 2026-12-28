@@ -374,6 +374,88 @@ bool tc_resolve_parameters_in_scope(TypeChecker *checker,
     return true;
 }
 
+static bool tc_lambda_parameters_match(TypeChecker *checker,
+                                       const AstParameterList *parameters,
+                                       const CheckedFunctionSignature *signature) {
+    size_t i;
+
+    if (parameters->count != signature->parameter_count) {
+        return false;
+    }
+    for (i = 0; i < parameters->count; i++) {
+        CheckedType written = parameters->items[i].is_untyped
+            ? tc_checked_type_external()
+            : tc_checked_type_from_ast_type(checker, &parameters->items[i].type);
+
+        if (!tc_checked_type_equals(written, signature->parameter_types[i]) ||
+            (parameters->items[i].is_varargs &&
+             !(signature->has_varargs && i + 1 == parameters->count))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * `(int32) -> int32 inc = (int32 x) -> x + 1;` gives the binding the type of
+ * the function, where the language wants the type the lambda returns:
+ * `int32 inc = (int32 x) -> x + 1;`. When a lambda's result does not fit
+ * the declared type for exactly that reason, say so. Returns true when it
+ * reported.
+ */
+bool tc_report_lambda_declared_with_own_type(TypeChecker *checker,
+                                             const AstExpression *lambda,
+                                             CheckedType declared_type,
+                                             CheckedType produced_type,
+                                             AstSourceSpan span,
+                                             const AstSourceSpan *related_span) {
+    char declared_text[128];
+    char return_text[128];
+
+    if (!lambda || lambda->kind != AST_EXPR_LAMBDA ||
+        !tc_checked_type_is_function(declared_type)) {
+        return false;
+    }
+    if (!tc_checked_type_assignable(declared_type.function->return_type, produced_type) ||
+        !tc_lambda_parameters_match(checker, &lambda->as.lambda.parameters,
+                                    declared_type.function)) {
+        return false;
+    }
+    checked_type_to_string(declared_type, declared_text, sizeof(declared_text));
+    checked_type_to_string(declared_type.function->return_type, return_text, sizeof(return_text));
+    tc_set_error_at(checker, span, related_span,
+                    "%s is the type of this whole function. A binding given a lambda is declared with the type the lambda returns: write %s in place of %s.",
+                    declared_text, return_text, declared_text);
+    return true;
+}
+
+/*
+ * A lambda written where a function of a known type is wanted (an argument,
+ * the value assigned to a function variable, the function a function
+ * returns) is checked against that type's return type, as a lambda binding
+ * is against its declared type. So `(int32 v) -> stdlib.print(v)` is an
+ * (int32) -> void where one is expected, and `(int32 x) -> x` an
+ * (int32) -> int64. A lambda with other parameters is left alone and is
+ * reported as the mismatch it is. Returns false after reporting an error.
+ */
+bool tc_check_lambda_for_function_type(TypeChecker *checker,
+                                       const AstExpression *expression,
+                                       CheckedType expected_type) {
+    while (expression && expression->kind == AST_EXPR_GROUPING) {
+        expression = expression->as.grouping.inner;
+    }
+    if (!expression || expression->kind != AST_EXPR_LAMBDA ||
+        !tc_checked_type_is_function(expected_type) ||
+        type_checker_get_expression_info(checker, expression) ||
+        !tc_lambda_parameters_match(checker, &expression->as.lambda.parameters,
+                                    expected_type.function)) {
+        return !checker->has_error;
+    }
+    return tc_check_lambda_expression(checker, expression,
+                                      &expected_type.function->return_type,
+                                      NULL, NULL, false) != NULL;
+}
+
 const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
                                                 const AstExpression *expression,
                                                 const CheckedType *expected_return_type,
@@ -434,6 +516,7 @@ const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
         }
         context.expected_return_ast_type = expected_return_ast_type;
         context.owner_span = expression->source_span;
+        context.lambda = expression;
         if (related_span && tc_source_span_is_valid(*related_span)) {
             context.related_span = *related_span;
             context.has_related_span = true;
@@ -476,8 +559,16 @@ const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
             return_type = merged_return_type;
         }
     } else {
-        const TypeCheckInfo *body_info = tc_check_expression(checker,
-                                                             expression->as.lambda.body.as.expression);
+        const TypeCheckInfo *body_info;
+
+        if (expected_return_type &&
+            !tc_check_lambda_for_function_type(checker,
+                                               expression->as.lambda.body.as.expression,
+                                               *expected_return_type)) {
+            return NULL;
+        }
+        body_info = tc_check_expression(checker,
+                                        expression->as.lambda.body.as.expression);
 
         if (!body_info) {
             return NULL;
@@ -501,6 +592,11 @@ const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
             char expected_text[64];
             char actual_text[64];
 
+            if (tc_report_lambda_declared_with_own_type(checker, expression,
+                                                        *expected_return_type, return_type,
+                                                        return_span, related_span)) {
+                return NULL;
+            }
             checked_type_to_string(*expected_return_type,
                                    expected_text,
                                    sizeof(expected_text));
@@ -545,7 +641,7 @@ const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
             }
         }
 
-        info = tc_type_check_info_make_callable(return_type, &expression->as.lambda.parameters);
+        info = tc_type_check_info_make_callable(checker, return_type, &expression->as.lambda.parameters);
         if (expected_return_ast_type && expected_return_ast_type->dimension_count > 0) {
             info.callable_return_array_shape_type = expected_return_ast_type;
             info.callable_return_array_shape_consumed_dimensions = 0;
@@ -557,7 +653,7 @@ const TypeCheckInfo *tc_check_lambda_expression(TypeChecker *checker,
         return tc_store_expression_info(checker, expression, info);
     }
 
-    info = tc_type_check_info_make_callable(return_type, &expression->as.lambda.parameters);
+    info = tc_type_check_info_make_callable(checker, return_type, &expression->as.lambda.parameters);
     if (expected_return_ast_type && expected_return_ast_type->dimension_count > 0) {
         info.callable_return_array_shape_type = expected_return_ast_type;
         info.callable_return_array_shape_consumed_dimensions = 0;
@@ -675,5 +771,105 @@ bool tc_check_start_decl(TypeChecker *checker, const AstStartDecl *start_decl) {
         return false;
     }
 
+    return true;
+}
+
+/* ---- Function declarations and variables that hold a function ----------- */
+
+/*
+ * A binding whose initializer is a lambda declares a function: the lambda,
+ * or NULL when the symbol is a variable (which may still hold a function).
+ */
+const AstExpression *tc_symbol_lambda_declaration(const Symbol *symbol) {
+    const AstExpression *initializer = NULL;
+
+    if (!symbol || !symbol->declaration) {
+        return NULL;
+    }
+    if (symbol->kind == SYMBOL_KIND_TOP_LEVEL_BINDING) {
+        initializer = ((const AstBindingDecl *)symbol->declaration)->initializer;
+    } else if (symbol->kind == SYMBOL_KIND_LOCAL) {
+        initializer = ((const AstLocalBindingStatement *)symbol->declaration)->initializer;
+    }
+    while (initializer && initializer->kind == AST_EXPR_GROUPING) {
+        initializer = initializer->as.grouping.inner;
+    }
+    return initializer && initializer->kind == AST_EXPR_LAMBDA ? initializer : NULL;
+}
+
+/*
+ * True when a call names the function it calls, so which function runs is
+ * known where the call is written. Only then can default arguments be
+ * filled in: a variable, a parameter, an array element or a call result
+ * can hold any function of its type, each with its own defaults or none.
+ */
+bool tc_callee_names_function_declaration(const TypeChecker *checker,
+                                          const AstExpression *callee) {
+    const Symbol *symbol;
+
+    while (callee && callee->kind == AST_EXPR_GROUPING) {
+        callee = callee->as.grouping.inner;
+    }
+    if (!checker || !callee) {
+        return false;
+    }
+    if (callee->kind == AST_EXPR_LAMBDA || callee->kind == AST_EXPR_MEMBER) {
+        return true;
+    }
+    if (callee->kind != AST_EXPR_IDENTIFIER) {
+        return false;
+    }
+    symbol = symbol_table_resolve_identifier(checker->symbols, callee);
+    if (!symbol) {
+        return true; /* an overload set or a builtin, chosen by name */
+    }
+    if (symbol->kind == SYMBOL_KIND_PARAMETER) {
+        return false;
+    }
+    if (symbol->kind == SYMBOL_KIND_TOP_LEVEL_BINDING || symbol->kind == SYMBOL_KIND_LOCAL) {
+        return tc_symbol_lambda_declaration(symbol) != NULL;
+    }
+    return true;
+}
+
+/*
+ * `target` is about to be given another value (`action` is "assign to" or
+ * "swap"). A top-level function is code, not a variable, and calls to it
+ * are bound to that code. A local function with default arguments has the
+ * same problem in a smaller form: its calls fill in those defaults.
+ */
+bool tc_check_function_declaration_not_replaced(TypeChecker *checker,
+                                                const AstExpression *target,
+                                                const Symbol *target_symbol,
+                                                const char *action) {
+    const AstExpression *lambda;
+    const char *name;
+    size_t i;
+
+    while (target && target->kind == AST_EXPR_GROUPING) {
+        target = target->as.grouping.inner;
+    }
+    if (!target || target->kind != AST_EXPR_IDENTIFIER || !target_symbol) {
+        return true;
+    }
+    lambda = tc_symbol_lambda_declaration(target_symbol);
+    if (!lambda) {
+        return true;
+    }
+    name = target_symbol->name ? target_symbol->name : "<anonymous>";
+    if (target_symbol->kind == SYMBOL_KIND_TOP_LEVEL_BINDING) {
+        tc_set_error_at(checker, target->source_span, &target_symbol->declaration_span,
+                        "Cannot %s '%s': it is a function declared at the top level, not a variable. To switch between functions, hold one in a variable, as in 'var current = %s;', and change that.",
+                        action, name, name);
+        return false;
+    }
+    for (i = 0; i < lambda->as.lambda.parameters.count; i++) {
+        if (lambda->as.lambda.parameters.items[i].default_expr) {
+            tc_set_error_at(checker, target->source_span, &target_symbol->declaration_span,
+                            "Cannot %s '%s': it is declared with default arguments, which belong to the function it was declared with. Hold the function in a second variable, as in 'var current = %s;', and change that.",
+                            action, name, name);
+            return false;
+        }
+    }
     return true;
 }

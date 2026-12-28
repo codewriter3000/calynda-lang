@@ -31,6 +31,33 @@ start(string[] args) -> {
 start -> add(2, 3);`,
   },
   {
+    name: 'function-types',
+    description: 'Function types: functions as parameters, variables, return values and array elements',
+    tags: ['lambda', 'function-type', 'higher-order', 'callback', 'type-alias'],
+    code: `import io.stdlib;
+
+type IntOp = (int32) -> int32;
+
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+
+// A parameter of function type.
+int32 twice = ((int32) -> int32 f, int32 x) -> f(f(x));
+// A function that returns a function: the declared type is what it returns.
+IntOp adder = (int32 n) -> (int32 x) -> x + n;
+
+start -> {
+    // A variable holding a function: declared with its return type, like
+    // the function itself, or with the function type (IntOp held = inc;).
+    int32 held = inc;
+    held = dec;
+    IntOp plusFive = adder(5);
+    ((int32) -> int32)[] table = [inc, dec, plusFive];
+    stdlib.print(\`\${twice(inc, 40)} \${held(1)} \${table[2](10)}\`);
+    return 0;
+};`,
+  },
+  {
     name: 'block-lambda',
     description: 'Recursive explicitly typed top-level lambda binding with a block body',
     tags: ['lambda', 'block', 'recursion', 'recursive', 'top-level-binding'],

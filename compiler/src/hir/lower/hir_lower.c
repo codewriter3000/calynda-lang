@@ -116,7 +116,7 @@ bool hr_lower_parameters(HirBuildContext *context,
             return false;
         }
         parameter.symbol = symbol;
-        parameter.type = info->type;
+        parameter.type = hr_info_type(info);
         parameter.is_varargs = parameters->items[i].is_varargs;
         parameter.is_block   = parameters->items[i].is_block;
         parameter.source_span = parameters->items[i].name_span;
@@ -221,7 +221,7 @@ HirBlock *hr_lower_start_body_to_block(HirBuildContext *context,
             return NULL;
         }
 
-        statement = hr_statement_new(info->type.kind == CHECKED_TYPE_VOID
+        statement = hr_statement_new(hr_info_type(info).kind == CHECKED_TYPE_VOID
                                          ? HIR_STMT_EXPRESSION
                                          : HIR_STMT_RETURN);
         if (!statement) {

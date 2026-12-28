@@ -125,25 +125,57 @@ bool ae_emit_float_instruction(AsmEmitContext *context, FILE *out, AeFloatOp op,
         return ae_emit_line(out, "    cmpltsd xmm1, xmm0\n    movq %s, xmm1\n    and %s, 1\n", text, text);
     case AE_FP_GE:
         return ae_emit_line(out, "    cmplesd xmm1, xmm0\n    movq %s, xmm1\n    and %s, 1\n", text, text);
+    /*
+     * Float to integer truncates towards zero. A value past either end of
+     * the 64-bit range takes that end, and NaN becomes 0: the same on every
+     * target and the same as the runtime's conversion of an untyped value.
+     * cvttsd2si instead answers 0x8000000000000000 for all three cases, so
+     * that answer is sorted out afterwards. The result is built in rax.
+     */
     case AE_FP_TOINT_S:
-        return ae_emit_line(out, "    cvttsd2si %s, xmm0\n", text);
-    case AE_FP_TOINT_U:
-        /* cvttsd2si is signed: values from 2^63 up are converted after
-         * subtracting 2^63, and the top bit is put back. */
         label = context->next_label_id++;
         return ae_emit_line(out,
+                            "    cvttsd2si rax, xmm0\n"
+                            "    movabs rcx, 0x8000000000000000\n"
+                            "    cmp rax, rcx\n"
+                            "    jne .Lcalynda_fpt_done_%zu\n"
+                            "    xorpd xmm1, xmm1\n"
+                            "    ucomisd xmm0, xmm1\n"
+                            "    jp .Lcalynda_fpt_nan_%zu\n"
+                            "    jb .Lcalynda_fpt_done_%zu\n"
+                            "    dec rax\n"
+                            "    jmp .Lcalynda_fpt_done_%zu\n"
+                            ".Lcalynda_fpt_nan_%zu:\n"
+                            "    xor eax, eax\n"
+                            ".Lcalynda_fpt_done_%zu:\n"
+                            "    mov %s, rax\n",
+                            label, label, label, label, label, label, text);
+    case AE_FP_TOINT_U:
+        /* cvttsd2si is signed: values from 2^63 up are converted after
+         * subtracting 2^63, and the top bit is put back. From 2^64 up that
+         * still overflows, which leaves the sign bit set. */
+        label = context->next_label_id++;
+        return ae_emit_line(out,
+                            "    xorpd xmm1, xmm1\n"
+                            "    xor eax, eax\n"
+                            "    ucomisd xmm0, xmm1\n"
+                            "    jp .Lcalynda_fpt_done_%zu\n"
+                            "    jbe .Lcalynda_fpt_done_%zu\n"
                             "    movabs rax, 0x43E0000000000000\n"
                             "    movq xmm1, rax\n"
                             "    ucomisd xmm0, xmm1\n"
                             "    jae .Lcalynda_fpt_big_%zu\n"
-                            "    cvttsd2si %s, xmm0\n"
+                            "    cvttsd2si rax, xmm0\n"
                             "    jmp .Lcalynda_fpt_done_%zu\n"
                             ".Lcalynda_fpt_big_%zu:\n"
                             "    subsd xmm0, xmm1\n"
-                            "    cvttsd2si %s, xmm0\n"
-                            "    btc %s, 63\n"
-                            ".Lcalynda_fpt_done_%zu:\n",
-                            label, text, label, label, text, text, label);
+                            "    cvttsd2si rax, xmm0\n"
+                            "    btc rax, 63\n"
+                            "    jnc .Lcalynda_fpt_done_%zu\n"
+                            "    mov rax, -1\n"
+                            ".Lcalynda_fpt_done_%zu:\n"
+                            "    mov %s, rax\n",
+                            label, label, label, label, label, label, label, text);
     }
     return false;
 }

@@ -189,7 +189,7 @@ bool ae_emit_machine_instruction(AsmEmitContext *context,
             goto done;
         }
         if (opcode == MACHINE_OP_DIV || opcode == MACHINE_OP_IDIV) {
-            ok = ae_emit_div(out, mnemonic, &left);
+            ok = ae_emit_div(out, mnemonic, &left, context->next_label_id++);
             goto done;
         }
         ae_set_error("the x86_64 backend has no encoding for instruction '%s'", instruction_text);

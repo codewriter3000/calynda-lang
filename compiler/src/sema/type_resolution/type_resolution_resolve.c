@@ -134,6 +134,28 @@ static bool tr_resolve_declared_type_impl(TypeResolver *resolver,
         }
 
         resolved_type = tr_resolved_type_void();
+    } else if (type->kind == AST_TYPE_FUNCTION) {
+        size_t i;
+
+        for (i = 0; type->function_parameters && i < type->function_parameters->count; i++) {
+            const AstParameter *parameter = &type->function_parameters->items[i];
+
+            if (!parameter->is_untyped &&
+                !tr_resolve_declared_type_impl(resolver, &parameter->type, primary_span,
+                                               subject_kind, subject_name, false,
+                                               alias_stack, alias_stack_count)) {
+                return false;
+            }
+        }
+        if (!tr_resolve_declared_type_impl(resolver, type->function_return_type, primary_span,
+                                           subject_kind, subject_name, true,
+                                           alias_stack, alias_stack_count)) {
+            return false;
+        }
+        memset(&resolved_type, 0, sizeof(resolved_type));
+        resolved_type.kind = RESOLVED_TYPE_FUNCTION;
+        resolved_type.function_type = type;
+        resolved_type.array_depth = type->dimension_count;
     } else if (type->kind == AST_TYPE_THREAD) {
         resolved_type = tr_resolved_type_named("Thread", 0, type->dimension_count);
     } else if (type->kind == AST_TYPE_MUTEX) {

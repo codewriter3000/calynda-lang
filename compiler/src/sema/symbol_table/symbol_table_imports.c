@@ -511,6 +511,12 @@ bool st_validate_import_modules(SymbolTable *table,
             return false;
         }
 
+        if (imp->is_merged_package) {
+            /* One of the files compiled into this program. */
+            free(qualified_name);
+            continue;
+        }
+
         if (strcmp(qualified_name, "io.stdlib") == 0) {
             size_t selected_index;
 

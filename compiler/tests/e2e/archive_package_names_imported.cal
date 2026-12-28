@@ -1,0 +1,11 @@
+// The members of an archive package can also be imported by name, or all at
+// once.
+// archive: packages/shapes
+// expect-stdout: 10
+import io.stdlib;
+import com.example.shapes.{area, sides};
+
+start -> {
+    stdlib.print(area(2, 3) + sides);
+    return 0;
+};

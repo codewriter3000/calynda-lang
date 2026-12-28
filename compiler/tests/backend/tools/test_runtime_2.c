@@ -36,9 +36,9 @@ extern int tests_failed;
 void test_runtime_checked_stackalloc_uses_tracked_scratch_storage(void) {
     CalyndaRtWord scratch = __calynda_bc_stackalloc(16);
 
-    __calynda_bc_store(scratch, 91);
+    __calynda_bc_store(scratch, 91, 8);
     ASSERT_EQ_WORD(91,
-                   __calynda_bc_deref(scratch),
+                   __calynda_bc_deref(scratch, 8),
                    "checked stackalloc scratch storage supports tracked store/deref");
     __calynda_bc_free(scratch);
 }
@@ -50,17 +50,17 @@ void test_runtime_checked_registry_grows_past_legacy_pointer_limit(void) {
 
     for (i = 0; i < LARGE_ALLOCATION_COUNT; i++) {
         handles[i] = __calynda_bc_malloc(8);
-        __calynda_bc_store(handles[i], (CalyndaRtWord)(i + 1));
+        __calynda_bc_store(handles[i], (CalyndaRtWord)(i + 1), 8);
     }
 
     ASSERT_EQ_WORD(1,
-                   __calynda_bc_deref(handles[0]),
+                   __calynda_bc_deref(handles[0], 8),
                    "checked registry preserves the first tracked allocation past the legacy cap");
     ASSERT_EQ_WORD(451,
-                   __calynda_bc_deref(handles[450]),
+                   __calynda_bc_deref(handles[450], 8),
                    "checked registry preserves middle tracked allocations past the legacy cap");
     ASSERT_EQ_WORD(900,
-                   __calynda_bc_deref(handles[LARGE_ALLOCATION_COUNT - 1]),
+                   __calynda_bc_deref(handles[LARGE_ALLOCATION_COUNT - 1], 8),
                    "checked registry preserves the last tracked allocation past the legacy cap");
 
     for (i = 0; i < LARGE_ALLOCATION_COUNT; i++) {
@@ -68,9 +68,9 @@ void test_runtime_checked_registry_grows_past_legacy_pointer_limit(void) {
     }
 
     handles[0] = __calynda_bc_malloc(8);
-    __calynda_bc_store(handles[0], 77);
+    __calynda_bc_store(handles[0], 77, 8);
     ASSERT_EQ_WORD(77,
-                   __calynda_bc_deref(handles[0]),
+                   __calynda_bc_deref(handles[0], 8),
                    "checked registry remains reusable after releasing many tracked allocations");
     __calynda_bc_free(handles[0]);
 }
@@ -96,8 +96,8 @@ static void *run_checked_registry_thread(void *opaque) {
             CalyndaRtWord expected =
                 (CalyndaRtWord)(args->thread_index * 100000 + iteration * 100 + slot);
             handles[slot] = __calynda_bc_malloc(sizeof(CalyndaRtWord));
-            __calynda_bc_store(handles[slot], expected);
-            if (__calynda_bc_deref(handles[slot]) != expected) {
+            __calynda_bc_store(handles[slot], expected, 8);
+            if (__calynda_bc_deref(handles[slot], 8) != expected) {
                 args->failures++;
             }
         }

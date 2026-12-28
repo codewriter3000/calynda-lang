@@ -1,0 +1,8 @@
+// Two function values cannot be compared; a function can only be compared with null.
+// expect-error: cannot compare two functions
+import io.stdlib;
+int32 inc = (int32 x) -> x + 1;
+start -> {
+    stdlib.print(inc == inc);
+    return 0;
+};

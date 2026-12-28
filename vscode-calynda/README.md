@@ -7,31 +7,37 @@ Minimal VS Code extension that provides syntax highlighting and language configu
 - `.cal` file association
 - Line and block comment support
 - Bracket and quote auto-closing
+- Auto-indent inside `{}`, `[]` and `()`, and continuation of `/* ... */` comments
 - Syntax highlighting for:
   - keywords and modifiers, including `spawn` and `thread_local`
-  - primitive and built-in types, including `num`, `Thread`, `Mutex`, `Future<T>`, and `Atomic<T>`
-  - tagged unions, `arr<?>`, `ptr<T>`, `mmio<T>`, `layout`, and manual-memory syntax
-  - untyped `var` and `|var` parameters
-  - built-in call identifiers such as `typeof`, `isarray`, `issametype`, `fence`, `cacheclean`, `cachefinal`, `car`, and `cdr`
-  - booleans and `null`
+  - primitive and built-in types, including `num`, `Thread`, `Mutex`, `Future<T>` and `Atomic<T>`
+  - function types such as `(int32, string) -> bool`, in bindings, parameters and `type` aliases
+  - declared names: a binding given a lambda is a function, any other is a variable; `type`, `union` and `layout` names are types
+  - parameters, including `var`, `|var`, `Type...` and the shorthand lambda `x -> x + 1`
+  - union variants (`Shape.Square(3)`, `Option.None`), layout fields and generic parameters
+  - calls and member access (`stdlib.print(point.x)`)
+  - `arr<?>`, `ptr<T>`, `ptr<T, checked>`, `mmio<T>` and the manual-memory operations where they are called
+  - `asm` bodies, as assembly: mnemonics, registers (x86-64, AArch64, RISC-V), numbers, labels, directives and comments
+  - built-in call identifiers such as `typeof`, `isarray`, `issametype`, `fence`, `cacheclean`, `cachefinal`, `car` and `cdr`
+  - booleans, `null`, the discard `_` and `ALL_CAPS` constants
   - numeric literals, including underscore separators
-  - strings, chars, and template literals
+  - strings, chars and template literals, with escapes (an unknown escape is marked) and nested `${ ... }`
   - operators, including the swap operator `><`
-  - declarations and typed parameters across primitive, generic, and user-defined types
 
-## Install locally in VS Code
+Capitalised names are highlighted as types, which is the convention the language's own types follow.
 
-1. Open this folder in VS Code: `vscode-calynda`
-2. Press `F5` to launch an Extension Development Host
-3. Open any `.cal` file in that host window
+## Install in VS Code
 
-## Package it
+Build a package and install it:
 
-If you want a `.vsix` package:
+```sh
+npx @vscode/vsce package
+code --install-extension calynda-syntax-*.vsix
+```
 
-1. Install `vsce`: `npm install -g @vscode/vsce`
-2. From this folder, run: `vsce package`
-3. Install the generated `.vsix` in VS Code
+Reload the window (`Developer: Reload Window`) and open a `.cal` file. To remove it again: `code --uninstall-extension local.calynda-syntax`.
+
+To try a change without installing, open this folder in VS Code and press `F5`: a second window starts with the extension loaded.
 
 ## How the grammar is maintained
 
@@ -47,7 +53,7 @@ The script reads `calynda surface` (from `CALYNDA_BIN`, or `../compiler/build/ca
 node scripts/test-grammar.mjs
 ```
 
-This checks operator scoping in the grammar, for example that `==`, `!=`, `<=`, `>=`, `<<` and `>>` are each highlighted as one operator, and that the generated word lists get the right scopes.
+This tokenizes Calynda snippets with the grammar, the way VS Code does, and checks the scope each piece gets: that `==` and `<<=` are one operator each, that `add` in `int32 add = (int32 a, int32 b) -> a + b;` is a function and `a` a parameter, that an `asm` body is read as assembly, and so on. It needs nothing but Node. `node scripts/test-grammar.mjs --dump file.cal` prints every token of a file with its scopes, which is the quickest way to see why something has the colour it has.
 
 The names of the memory operations (`malloc`, `free`, `deref`, `store`, `offset`, `addr`, `cleanup`, `stackalloc`, `calloc`, `realloc`) are not reserved words. They are highlighted only where they are called.
 

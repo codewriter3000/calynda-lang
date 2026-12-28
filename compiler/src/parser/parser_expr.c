@@ -168,7 +168,8 @@ AstExpression *parse_assignment_expression(Parser *parser) {
             }
 
             parser_advance(parser);
-            value = parse_assignment_expression(parser);
+            /* The value may be a lambda: `handler = (int32 x) -> x + 1;`. */
+            value = parse_expression_node(parser);
             if (!value) {
                 ast_expression_free(assignment);
                 ast_expression_free(expression);
@@ -219,7 +220,9 @@ AstExpression *parse_ternary_expression(Parser *parser) {
             return NULL;
         }
 
-        else_branch = parse_ternary_expression(parser);
+        else_branch = looks_like_lambda_expression(parser)
+            ? parse_lambda_expression(parser)
+            : parse_ternary_expression(parser);
         if (!else_branch) {
             ast_expression_free(condition);
             ast_expression_free(then_branch);

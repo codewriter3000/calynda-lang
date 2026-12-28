@@ -1,0 +1,47 @@
+// A function can return a function. The declared type of a lambda binding is
+// what the lambda returns, so `(int32) -> int32 adder = (int32 n) -> ...`
+// takes n and returns a function. `->` groups to the right.
+// expect-stdout: 15
+// expect-stdout: 5
+// expect-stdout: 6
+// expect-stdout: 60
+// expect-stdout: 2
+// expect-stdout: 6 4
+// expect-stdout: 7
+// expect-stdout: none some
+// expect-stdout: function ((int32) -> int32)[] <function>
+import io.stdlib;
+
+type IntOp = (int32) -> int32;
+
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+
+(int32) -> int32 adder = (int32 n) -> (int32 x) -> x + n;
+(int32) -> (int32) -> int32 curry = (int32 a) -> (int32 b) -> (int32 c) -> a + b + c;
+((int32) -> int32, int32) -> int32 applier = () -> (IntOp f, int32 x) -> f(x);
+IntOp pick = (bool up) -> up ? inc : dec;
+IntOp scaled = (int32 n) -> {
+    return (int32 x) -> x + n;
+};
+(int32) -> int32 fallback = null;
+
+start -> {
+    IntOp plus5 = adder(5);
+    stdlib.print(plus5(10));
+    stdlib.print(adder(2)(3));
+    stdlib.print(curry(1)(2)(3));
+    var partial = curry(10);
+    stdlib.print(partial(20)(30));
+    stdlib.print(applier()(inc, 1));
+    stdlib.print(`${pick(true)(5)} ${pick(false)(5)}`);
+    stdlib.print(scaled(3)(4));
+
+    string before = fallback == null ? "none" : "some";
+    fallback = inc;
+    stdlib.print(`${before} ${fallback != null ? "some" : "none"}`);
+
+    IntOp[] both = [inc, dec];
+    stdlib.print(`${typeof(inc)} ${typeof(both)} ${plus5}`);
+    return 0;
+};

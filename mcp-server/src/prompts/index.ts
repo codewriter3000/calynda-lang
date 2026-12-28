@@ -44,12 +44,15 @@ const CALYNDA_LANGUAGE_FACTS = `Calynda key facts:
 - CLI version metadata is available via calynda --version
 - Strict race-checker flag spelling: --strict-race-check
 - All functions are lambdas: (type param) -> expr or (type param) -> { ... }
+- A lambda binding is declared with what the lambda returns: int32 inc = (int32 x) -> x + 1;
+- A variable holding an existing function can be declared the same way (int32 held = inc;), with its function type, or with var; it is a function, not an int32, and calls through it give every argument (no defaults)
+- Function types are written like a lambda without the names: (int32, int32) -> int32. Use them for parameters, variables holding a function, return types, arrays (((int32) -> int32)[]) and type aliases. They match exactly, and two functions cannot be compared with ==
 - Block-bodied lambdas also support whole-function manual shorthand: manual(type param) -> { ... }
 - Explicitly typed top-level lambda bindings are recursive within their own body; this also applies to whole-function manual shorthand, but not to inferred, local, or non-lambda bindings
 - Entry point: start(string[] args) -> { ... }; or bare form start -> { ... }; returns int32 (exit code)
 - Bare-metal entry point: boot -> expr; bypasses runtime, emits freestanding _start, and cannot coexist with start
 - Inline assembly: int32 name = asm(int32 a) -> { ... }; passed through to assembler unchanged
-- Stable unsafe manual memory: manual { ... }; / manual checked { ... }; with malloc/calloc/realloc/free, cleanup(value, fn), stackalloc(size), deref/store/offset/addr, and ptr<T>
+- Stable unsafe manual memory: manual { ... }; / manual checked { ... }; with malloc/calloc/realloc/free, cleanup(value, fn) or cleanup(pointer, free), stackalloc(size), deref/store/offset/addr, and ptr<T>
 - Types: int8/16/32/64, uint8/16/32/64, float32/64, bool, char, string, T[], arr<?>, ptr<T>, layout types, Thread, Future<T>, Mutex, Atomic<T>, void
 - Alias spellings (same types as the canonical names): sbyte, short, int, long, byte, uint, ulong, float, double
 - Type aliases: type Name = ExistingType;

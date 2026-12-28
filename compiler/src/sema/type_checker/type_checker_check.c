@@ -160,6 +160,12 @@ bool type_checker_check_program(TypeChecker *checker,
     return !checker->has_error;
 }
 
+static bool tc_append_format(char *buffer,
+                             size_t buffer_size,
+                             size_t *written,
+                             const char *format,
+                             ...);
+
 bool checked_type_to_string(CheckedType type, char *buffer, size_t buffer_size) {
     size_t i;
     int written;
@@ -231,8 +237,48 @@ bool checked_type_to_string(CheckedType type, char *buffer, size_t buffer_size) 
     case CHECKED_TYPE_TYPE_PARAM:
         return snprintf(buffer, buffer_size, "%s", type.name ? type.name : "?") >= 0;
 
-    case CHECKED_TYPE_FUNCTION:
-        return snprintf(buffer, buffer_size, "<function(%zu)>", type.generic_arg_count) >= 0;
+    case CHECKED_TYPE_FUNCTION: {
+        size_t used = 0;
+        char part[128];
+
+        if (!type.function) {
+            return snprintf(buffer, buffer_size, "<function>") >= 0;
+        }
+        if (!tc_append_format(buffer, buffer_size, &used, type.array_depth > 0 ? "((" : "(")) {
+            return false;
+        }
+        for (i = 0; i < type.function->parameter_count; i++) {
+            bool is_last = i + 1 == type.function->parameter_count;
+
+            if (type.function->parameter_types[i].kind == CHECKED_TYPE_EXTERNAL) {
+                snprintf(part, sizeof(part), "var");
+            } else if (!checked_type_to_string(type.function->parameter_types[i],
+                                               part, sizeof(part))) {
+                return false;
+            }
+            if (!tc_append_format(buffer, buffer_size, &used, "%s%s%s",
+                                  i > 0 ? ", " : "", part,
+                                  is_last && type.function->has_varargs ? "..." : "")) {
+                return false;
+            }
+        }
+        if (!checked_type_to_string(type.function->return_type, part, sizeof(part)) ||
+            !tc_append_format(buffer, buffer_size, &used, ") -> %s%s", part,
+                              type.array_depth > 0 ? ")" : "")) {
+            return false;
+        }
+        for (i = 0; i < type.array_depth; i++) {
+            bool has_size = false;
+            unsigned long long size = 0;
+
+            if (!tc_checked_type_array_extent(type, i, &has_size, &size) ||
+                !(has_size ? tc_append_format(buffer, buffer_size, &used, "[%llu]", size)
+                           : tc_append_format(buffer, buffer_size, &used, "[]"))) {
+                return false;
+            }
+        }
+        return true;
+    }
     }
 
     return false;
@@ -277,6 +323,13 @@ static bool tc_ast_type_slice_to_string_impl(const AstType *type,
     }
 
     switch (type->kind) {
+    case AST_TYPE_FUNCTION: {
+        char *text = ast_type_slice_to_string(type, consumed_dimensions);
+        bool ok = text && tc_append_format(buffer, buffer_size, written, "%s", text);
+
+        free(text);
+        return ok;
+    }
     case AST_TYPE_VOID:
         if (!tc_append_format(buffer, buffer_size, written, "void")) {
             return false;

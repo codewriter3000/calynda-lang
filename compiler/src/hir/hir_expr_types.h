@@ -155,6 +155,9 @@ typedef struct {
     bool             has_element_type;
     bool             is_checked_ptr; /* true when first arg is ptr<T, checked> */
     bool             is_mmio; /* true when first arg is mmio<T> and accesses must stay volatile */
+    /* cleanup(pointer, free): the pointer is released with free itself, and
+     * there is no second argument. */
+    bool             cleanup_with_free;
 } HirMemoryOpExpression;
 
 typedef enum {

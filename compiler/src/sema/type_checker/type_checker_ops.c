@@ -44,6 +44,16 @@ bool tc_check_binary_operator(TypeChecker *checker,
                             tc_binary_operator_name(operator));
             return false;
         }
+        if (tc_checked_type_is_function(left_type) && tc_checked_type_is_function(right_type)) {
+            /* Naming a function makes a new function value each time, so
+             * two of them never compare equal, even to themselves. */
+            tc_set_error_at(checker,
+                            expression->source_span,
+                            NULL,
+                            "Operator '%s' cannot compare two functions. A function value can only be compared with null.",
+                            tc_binary_operator_name(operator));
+            return false;
+        }
         if (tc_checked_type_equals(left_type, right_type) ||
             (tc_checked_type_is_numeric(left_type) && tc_checked_type_is_numeric(right_type)) ||
             ((left_type.kind == CHECKED_TYPE_NULL && tc_checked_type_is_reference_like(right_type)) ||

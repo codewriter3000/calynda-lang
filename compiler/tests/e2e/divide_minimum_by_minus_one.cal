@@ -1,0 +1,30 @@
+// The most negative integer divided by -1 does not fit its type. The result
+// wraps back to the same value, and the remainder is 0, instead of the
+// program being killed by the processor.
+// expect-stdout: -9223372036854775808
+// expect-stdout: 0
+// expect-stdout: -7
+// expect-stdout: 0
+// expect-stdout: -3
+// expect-stdout: -1
+// expect-stdout: -2147483648
+// expect-stdout: -9223372036854775808
+import io.stdlib;
+int64 divide = (int64 a, int64 b) -> a / b;
+int64 remainder = (int64 a, int64 b) -> a % b;
+int32 divide32 = (int32 a, int32 b) -> a / b;
+start -> {
+    int64 minimum = -9223372036854775807 - 1;
+    int64 minusOne = -1;
+    int32 minimum32 = -2147483647 - 1;
+    stdlib.print(divide(minimum, minusOne));
+    stdlib.print(remainder(minimum, minusOne));
+    stdlib.print(divide(7, minusOne));
+    stdlib.print(remainder(7, minusOne));
+    stdlib.print(divide(-7, 2));
+    stdlib.print(remainder(-7, 2));
+    stdlib.print(divide32(minimum32, -1));
+    minimum /= minusOne;
+    stdlib.print(minimum);
+    return 0;
+};

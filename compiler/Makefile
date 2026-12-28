@@ -6,6 +6,9 @@
 #   make runtime-aarch64  cross runtimes (need the matching cross gcc);
 #   make runtime-riscv64  `calynda build --target ...` links against them
 #   make install PREFIX=  install the compiler and the runtime archives
+#   make BOOT_HEAP_CAPACITY=1048576 ...
+#                         bytes of heap in the boot runtime (default 65536);
+#                         run `make clean` first when changing it
 #
 # Sources are discovered, not listed. A new .c file anywhere under src/ is
 # compiled into build/libcalynda.a (or a runtime archive, if it is under
@@ -48,7 +51,11 @@ VERSION_FLAGS   = -DCALYNDA_VERSION_STRING='"$(CALYNDA_VERSION)"'
 
 CFLAGS         = $(WARN_FLAGS) $(OPT_FLAGS) $(SECTION_FLAGS) $(DEPFLAGS) $(INCLUDES) $(VERSION_FLAGS)
 RUNTIME_CFLAGS = $(WARN_FLAGS) $(RUNTIME_OPT_FLAGS) $(SECTION_FLAGS) $(DEPFLAGS) $(INCLUDES)
-FREESTANDING   = -ffreestanding -fno-builtin -fno-stack-protector
+# No libc: the compiler must not turn a byte loop into a call to memset.
+FREESTANDING   = -ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns
+ifdef BOOT_HEAP_CAPACITY
+FREESTANDING  += -DCALYNDA_RT_BOOT_HEAP_CAPACITY=$(BOOT_HEAP_CAPACITY)
+endif
 PTHREAD_FLAGS  = -pthread
 
 # ---- Sources ----------------------------------------------------------

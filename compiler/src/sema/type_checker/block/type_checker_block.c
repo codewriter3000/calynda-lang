@@ -43,6 +43,10 @@ static bool tc_check_swap_target(TypeChecker *checker,
         return false;
     }
 
+    if (!tc_check_function_declaration_not_replaced(checker, expression, root_symbol, "swap")) {
+        return false;
+    }
+
     if (info_out) {
         *info_out = info;
     }
@@ -111,8 +115,15 @@ bool tc_check_block(TypeChecker *checker, const AstBlock *block,
                 bool has_statement_return_shape = false;
 
                 if (statement->as.return_expression) {
-                    const TypeCheckInfo *info = tc_check_expression(checker,
-                                                                    statement->as.return_expression);
+                    const TypeCheckInfo *info;
+
+                    if (context && context->has_expected_return_type &&
+                        !tc_check_lambda_for_function_type(checker,
+                                                           statement->as.return_expression,
+                                                           context->expected_return_type)) {
+                        return false;
+                    }
+                    info = tc_check_expression(checker, statement->as.return_expression);
                     if (!info) {
                         return false;
                     }
@@ -171,6 +182,14 @@ bool tc_check_block(TypeChecker *checker, const AstBlock *block,
                                                     statement_return_type)) {
                         char actual_text[64];
 
+                        if (tc_report_lambda_declared_with_own_type(
+                                checker, context->lambda,
+                                context->expected_return_type, statement_return_type,
+                                statement->as.return_expression->source_span,
+                                tc_block_context_related_span(
+                                    context, statement->as.return_expression->source_span))) {
+                            return false;
+                        }
                         checked_type_to_string(statement_return_type,
                                                actual_text,
                                                sizeof(actual_text));

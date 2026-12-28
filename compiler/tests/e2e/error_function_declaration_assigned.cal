@@ -1,0 +1,8 @@
+// A top-level function is not a variable.
+// expect-error: Cannot assign to 'inc': it is a function declared at the top level, not a variable
+int32 inc = (int32 x) -> x + 1;
+int32 dec = (int32 x) -> x - 1;
+start -> {
+    inc = dec;
+    return inc(1);
+};
